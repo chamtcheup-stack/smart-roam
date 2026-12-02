@@ -15,17 +15,25 @@ const { estTableAbsente, insererAvecColonnesOptionnelles } = require('./db')
 const COLONNES_OPTIONNELLES = ['ip_address', 'data_region', 'details']
 const LONGUEUR_MAX_ACTION = 255
 
+// Types d'acteur admis par la base (actor_type) : USER, SYSTEM, ADMIN,
+// FRAUD_ENGINE. Une clé de service agit comme le système ; un visiteur non
+// authentifié (connexion, inscription) comme un utilisateur. Le rôle
+// d'origine reste lisible dans details.acteur.
+const ACTEURS_BASE = Object.freeze({ USER: 'USER', ADMIN: 'ADMIN', SYSTEM: 'SYSTEM', FRAUD_ENGINE: 'FRAUD_ENGINE', SERVICE: 'SYSTEM', ANONYME: 'USER' })
+
 let auditDesactive = false
 
 const journaliserAudit = async ({ userId = null, entite, action, acteur = 'SYSTEM', extra = {} }) => {
   if (auditDesactive) return false
 
+  const acteurBase = ACTEURS_BASE[acteur] || 'SYSTEM'
   const ligne = {
     user_id: userId,
     entity_type: entite,
     action: String(action).slice(0, LONGUEUR_MAX_ACTION),
-    actor_type: acteur,
-    ...extra
+    actor_type: acteurBase,
+    ...extra,
+    ...(acteurBase !== acteur ? { details: { ...extra.details, acteur } } : {})
   }
 
   try {

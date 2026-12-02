@@ -3,11 +3,14 @@
 // ════════════════════════════════════════════════════════════
 // ALGO 19 — JIT Stock Manager (réapprovisionnement des pools DID)
 //
-// Pour chaque pool actif : réapprovisionnement si occupation ≥ 90 %
-// OU épuisement prévu sous 7 jours (rythme des 30 derniers jours).
-// Quantité = 30 jours de besoin × 1,5 (minimum 10 000 numéros), commandée
-// au meilleur partenaire MVNO. Le marquage REORDER_PENDING est atomique
-// (pas de double commande) et annulé si la commande échoue.
+// Pour chaque pool actif ou épuisé : réapprovisionnement si l'occupation
+// atteint son seuil d'alerte (did_pool.alert_threshold_pct, 90 % par défaut)
+// OU si l'épuisement est prévu sous 7 jours (rythme des 30 derniers jours).
+// Quantité = 30 jours de besoin × 1,5, au moins la quantité de commande du
+// pool (did_pool.reorder_quantity, 10 000 par défaut), commandée au
+// fournisseur du pool (provider_id) ou, à défaut, au meilleur partenaire MVNO
+// du pays. Le marquage REORDER_PENDING est atomique (pas de double commande)
+// et annulé si la commande échoue.
 // ════════════════════════════════════════════════════════════
 
 const supabase = require('../supabase')
@@ -28,11 +31,25 @@ const appelerApiPartenaire = async (endpoint, commande) => {
   return { statut: 'ACCEPTEE', simulation: true }
 }
 
+// Réglages propres à un pool (colonnes de did_pool), sinon valeurs par défaut.
+const seuilOccupation = (pool) => {
+  const pourcentage = Number(pool && pool.alert_threshold_pct)
+  return pourcentage > 0 && pourcentage <= 100 ? pourcentage / 100 : SEUIL_OCCUPATION
+}
+const quantiteMinimum = (pool) => {
+  const quantite = Number(pool && pool.reorder_quantity)
+  return Number.isInteger(quantite) && quantite > 0 ? quantite : QUANTITE_MINIMUM
+}
+
+// Pool utilisable par Smart Roam : réservé à Smart Roam, non réservé, ou partagé.
+const estPoolSmartRoam = (pool) => !pool.reserved_for || pool.reserved_for === 'SMART_ROAM' || pool.is_exclusive === false
+
 // ── Lectures ────────────────────────────────────────────────
+// Pools actifs et épuisés (EXHAUSTED : à réapprovisionner en priorité).
 const lireTousLesPools = async (paysISO = null) => {
-  let requete = supabase.from('did_pool').select('*').eq('status', 'ACTIVE')
+  let requete = supabase.from('did_pool').select('*').in('status', ['ACTIVE', 'EXHAUSTED'])
   if (paysISO) requete = requete.eq('country_iso', paysISO)
-  return donnees(await requete, 'lecture des pools DID') || []
+  return (donnees(await requete, 'lecture des pools DID') || []).filter(estPoolSmartRoam)
 }
 
 const calculerTauxOccupation = (allocatedCount, totalNumbers) =>
@@ -55,25 +72,27 @@ const calculerJoursAvantEpuisement = (pool, tauxCroissance) => {
   return tauxCroissance > 0 ? restants / tauxCroissance : Number.POSITIVE_INFINITY
 }
 
-const calculerQuantiteCommande = (tauxCroissance) =>
-  Math.max(QUANTITE_MINIMUM, Math.round(tauxCroissance * PERIODE_ANALYSE_JOURS * MARGE_SECURITE))
+const calculerQuantiteCommande = (tauxCroissance, minimum = QUANTITE_MINIMUM) =>
+  Math.max(minimum, Math.round(tauxCroissance * PERIODE_ANALYSE_JOURS * MARGE_SECURITE))
 
-const besoinReapprovisionnement = (tauxOccupation, joursAvantEpuisement) =>
-  tauxOccupation >= SEUIL_OCCUPATION || joursAvantEpuisement <= SEUIL_JOURS
+const besoinReapprovisionnement = (tauxOccupation, joursAvantEpuisement, seuil = SEUIL_OCCUPATION) =>
+  tauxOccupation >= seuil || joursAvantEpuisement <= SEUIL_JOURS
 
-const chercherMeilleurPartenaire = async (paysISO) => {
+// Fournisseur attitré du pool (did_pool.provider_id) s'il est actif, sinon
+// le partenaire actif le plus prioritaire du pays.
+const chercherMeilleurPartenaire = async (paysISO, fournisseurId = null) => {
   const { data, error } = await supabase
     .from('mvno_partner')
     .select('*')
     .eq('country_iso', paysISO)
     .eq('agreement_status', 'ACTIVE')
     .order('failover_priority', { ascending: true })
-    .limit(1)
   if (error) {
     if (estTableAbsente(error)) return null
     throw new ErreurBase('recherche du partenaire MVNO', error)
   }
-  return (data && data[0]) || null
+  const partenaires = data || []
+  return partenaires.find((partenaire) => fournisseurId && partenaire.partner_id === fournisseurId) || partenaires[0] || null
 }
 
 // ── Procédures ──────────────────────────────────────────────
@@ -128,10 +147,10 @@ const analyserPool = async (pool, { maintenant, appelerApi }) => {
     joursAvantEpuisement: Number.isFinite(joursAvantEpuisement) ? Math.floor(joursAvantEpuisement) : null
   }
 
-  if (!besoinReapprovisionnement(tauxOccupation, joursAvantEpuisement)) return { ...base, action: 'OK' }
+  if (!besoinReapprovisionnement(tauxOccupation, joursAvantEpuisement, seuilOccupation(pool))) return { ...base, action: 'OK' }
   if (pool.reorder_status === STATUT_COMMANDE) return { ...base, action: 'COMMANDE_DEJA_EN_COURS' }
 
-  const partenaire = await chercherMeilleurPartenaire(pool.country_iso)
+  const partenaire = await chercherMeilleurPartenaire(pool.country_iso, pool.provider_id || null)
   if (!partenaire) {
     logger.error('Aucun partenaire MVNO pour réapprovisionner : intervention manuelle requise', { pays: pool.country_iso })
     return { ...base, action: 'AUCUN_PARTENAIRE' }
@@ -139,7 +158,7 @@ const analyserPool = async (pool, { maintenant, appelerApi }) => {
 
   if (!(await marquerCommandeEnCours(pool))) return { ...base, action: 'COMMANDE_DEJA_EN_COURS' }
 
-  const quantite = calculerQuantiteCommande(tauxCroissance)
+  const quantite = calculerQuantiteCommande(tauxCroissance, quantiteMinimum(pool))
   let acceptee = false
   try {
     acceptee = await passerCommande(pool, partenaire, quantite, appelerApi)
@@ -179,5 +198,8 @@ module.exports = {
   calculerJoursAvantEpuisement,
   calculerQuantiteCommande,
   besoinReapprovisionnement,
+  seuilOccupation,
+  quantiteMinimum,
+  estPoolSmartRoam,
   JITStockManager
 }

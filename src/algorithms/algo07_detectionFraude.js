@@ -9,7 +9,8 @@
 //   LOCALISATION pays inhabituel (hors voyage déclaré)       → score 60
 //   DEVICE       appareil inconnu depuis 90 jours            → score 70
 // Sinon, score statistique (écarts au profil) : 40 × écart montant
-// + 30 × écart fréquence journalière, borné à 100.
+// + 30 × écart fréquence journalière, borné à 100. Son alerte porte le type
+// de l'écart dominant (AMOUNT ou FREQUENCY, seules valeurs admises en base).
 //
 // Décision : ≥ 80 suspension du numéro, ≥ 50 alerte silencieuse.
 // Garde-fous (objectif 0,1 % de faux positifs) :
@@ -65,6 +66,10 @@ const compterTransactionsRecentes = async (userId, nbMinutes, maintenant = new D
   return count || 0
 }
 
+// Table device : device_id est la clé technique (uuid, générée par la base) ;
+// l'identifiant envoyé par l'application est son empreinte (device_fingerprint).
+const PLATEFORMES = Object.freeze({ ios: 'IOS', android: 'ANDROID' })
+
 // true = connu, false = inconnu, null = non vérifiable (pas d'identifiant ou table absente).
 const verifierDeviceConnu = async (userId, deviceId, maintenant = new Date()) => {
   if (!deviceId) return null
@@ -73,7 +78,7 @@ const verifierDeviceConnu = async (userId, deviceId, maintenant = new Date()) =>
     .from('device')
     .select('*')
     .eq('user_id', userId)
-    .eq('device_id', deviceId)
+    .eq('device_fingerprint', deviceId)
     .gte('last_seen_at', dateLimite)
     .limit(1)
   if (error) {
@@ -85,16 +90,17 @@ const verifierDeviceConnu = async (userId, deviceId, maintenant = new Date()) =>
 
 // Enregistre l'appareil à la connexion et indique s'il était déjà connu
 // (vu depuis moins de 90 jours) : true / false, ou null si non vérifiable.
-// Ne bloque jamais la connexion (table absente, erreur de base…).
+// plateforme : 'ios' | 'android' (autre : non renseignée). Ne bloque jamais
+// la connexion (table absente, erreur de base…).
 let tableAppareilsDisponible = true
-const enregistrerAppareil = async (userId, deviceId, maintenant = new Date()) => {
+const enregistrerAppareil = async (userId, deviceId, maintenant = new Date(), plateforme = null) => {
   if (!deviceId || !tableAppareilsDisponible) return null
   try {
     const { data, error } = await supabase
       .from('device')
-      .select('last_seen_at')
+      .select('device_id, last_seen_at')
       .eq('user_id', userId)
-      .eq('device_id', deviceId)
+      .eq('device_fingerprint', deviceId)
       .limit(1)
     if (error) {
       if (estTableAbsente(error) || estColonneAbsente(error)) {
@@ -109,10 +115,16 @@ const enregistrerAppareil = async (userId, deviceId, maintenant = new Date()) =>
     const limite = maintenant.getTime() - PERIODE_ANALYSE_JOURS * 24 * 60 * 60 * 1000
     const connu = Boolean(existant && Date.parse(existant.last_seen_at) >= limite)
     const vuLe = maintenant.toISOString()
+    const plateformeBase = PLATEFORMES[String(plateforme || '').toLowerCase()] || null
     await executerSansEchec(
       existant
-        ? supabase.from('device').update({ last_seen_at: vuLe }).eq('user_id', userId).eq('device_id', deviceId)
-        : supabase.from('device').insert([{ user_id: userId, device_id: deviceId, last_seen_at: vuLe }]),
+        ? supabase.from('device').update({ last_seen_at: vuLe }).eq('device_id', existant.device_id)
+        : insererAvecColonnesOptionnelles(supabase, 'device', {
+          user_id: userId,
+          device_fingerprint: deviceId,
+          last_seen_at: vuLe,
+          ...(plateformeBase ? { platform: plateformeBase } : {})
+        }, ['platform'], { retourner: false }),
       'enregistrement de l\'appareil'
     )
     return connu
@@ -168,7 +180,8 @@ const evaluerRegleDeterministe = (regle, transaction, profil, contexte) => {
 // calme que d'habitude ne sont pas suspects. La transaction en cours compte
 // dans l'activité du jour ; la première transaction de la journée n'est
 // jamais pénalisée, même pour un profil peu actif (moyenne < 1 par jour).
-const calculerScoreML = (transaction, profil, nbTransactions24h) => {
+// Parts du score statistique : écart au montant habituel et à la fréquence habituelle.
+const partsScoreML = (transaction, profil, nbTransactions24h) => {
   const moyenneMontant = Number(profil.avg_transaction_amount) || 0
   const moyenneQuotidienne = Number(profil.avg_daily_transactions) || 0
   const ecartMontant = moyenneMontant > 0 ? Math.max(0, transaction.montant - moyenneMontant) / moyenneMontant : 0
@@ -176,7 +189,20 @@ const calculerScoreML = (transaction, profil, nbTransactions24h) => {
   const ecartFrequence = moyenneQuotidienne > 0
     ? Math.max(0, nbTransactions24h + 1 - habituelParJour) / habituelParJour
     : 0
-  return Math.min(100, Math.round(ecartMontant * 40 + ecartFrequence * 30))
+  return { montant: ecartMontant * 40, frequence: ecartFrequence * 30 }
+}
+
+const calculerScoreML = (transaction, profil, nbTransactions24h) => {
+  const parts = partsScoreML(transaction, profil, nbTransactions24h)
+  return Math.min(100, Math.round(parts.montant + parts.frequence))
+}
+
+// La base n'a pas de type propre au score statistique (alert_type : AMOUNT,
+// FREQUENCY, LOCATION ou DEVICE) : l'alerte prend le type de l'écart dominant,
+// et triggered_by.origine la distingue d'une règle.
+const typeAnomalieStatistique = (transaction, profil, nbTransactions24h) => {
+  const parts = partsScoreML(transaction, profil, nbTransactions24h)
+  return parts.montant >= parts.frequence ? 'AMOUNT' : 'FREQUENCY'
 }
 
 const determinerAction = (scoreAnomalie) => {
@@ -186,13 +212,14 @@ const determinerAction = (scoreAnomalie) => {
 }
 
 // ── Procédures ──────────────────────────────────────────────
-const creerAlerteAnomalie = async (userId, profil, scoreAnomalie, typeAnomalie, transaction, action) => {
+const creerAlerteAnomalie = async (userId, profil, scoreAnomalie, typeAnomalie, transaction, action, origine) => {
   const { error } = await insererAvecColonnesOptionnelles(supabase, 'fraud_alert', {
     user_id: userId,
     profile_id: profil.profile_id,
     alert_type: typeAnomalie,
     anomaly_score: scoreAnomalie,
     triggered_by: {
+      origine,
       transaction_id: transaction.transaction_id || null,
       montant: transaction.montant,
       devise: transaction.devise || null,
@@ -288,7 +315,8 @@ const detectionFraudeIA = async (userId, transaction, { maintenant = new Date() 
   }
 
   const scoreAnomalie = regleDeclenchee ? regleDeclenchee.score : calculerScoreML(transaction, profil, nbTransactions24h)
-  const typeAnomalie = regleDeclenchee ? regleDeclenchee.typeAnomalie : 'ML_DETECTION'
+  const typeAnomalie = regleDeclenchee ? regleDeclenchee.typeAnomalie : typeAnomalieStatistique(transaction, profil, nbTransactions24h)
+  const origine = regleDeclenchee ? 'REGLE' : 'STATISTIQUE'
   let action = determinerAction(scoreAnomalie)
   if (!regleDeclenchee && action === ACTION_SUSPENSION) action = ACTION_ALERTE
 
@@ -297,7 +325,7 @@ const detectionFraudeIA = async (userId, transaction, { maintenant = new Date() 
     return { statut: 'NORMAL', scoreAnomalie }
   }
 
-  await creerAlerteAnomalie(userId, profil, scoreAnomalie, typeAnomalie, transaction, action)
+  await creerAlerteAnomalie(userId, profil, scoreAnomalie, typeAnomalie, transaction, action, origine)
   await mettreAJourProfilML(userId, profil, scoreAnomalie)
 
   if (action === ACTION_ALERTE) return { statut: 'ALERTE', scoreAnomalie, typeAnomalie }

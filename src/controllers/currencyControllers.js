@@ -102,7 +102,7 @@ const executerConversion = async (req, userId, demande) => {
     throw interdit('Transaction bloquée par le contrôle anti-fraude : votre numéro a été suspendu et vos sessions fermées par précaution, contactez le support Orange')
   }
 
-  const transaction = await executerTransaction(userId, devis)
+  const transaction = await executerTransaction(userId, devis, { signalee: controle.statut === 'ALERTE' })
 
   if (controle.statut === 'NORMAL') {
     await apprendreTransaction(userId, { montant: devis.montantEquivalentXAF, pays }).catch((erreur) => {

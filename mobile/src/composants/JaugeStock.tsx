@@ -3,8 +3,8 @@ import { Badge, Rangee, Texte } from '../ui/composants'
 import { espace, rayon, useTheme } from '../ui/theme'
 import { drapeau, formaterNombre, nomPays } from '../utils/format'
 
+// Valeurs de did_pool.reorder_status ; « NONE » (aucune commande) : pas de badge.
 const LIBELLES_REAPPRO: Record<string, string> = {
-  REORDER_REQUIRED: 'À commander',
   REORDER_PENDING: 'Commande en cours',
   REORDER_CONFIRMED: 'Livré'
 }
@@ -23,7 +23,9 @@ export function JaugeStock ({ pays, pourcentage, reapprovisionnement, detail }: 
       <Rangee>
         <Texte gras>{drapeau(pays)} {nomPays(pays)}</Texte>
         <Texte secondaire>{formaterNombre(valeur, 1)} %</Texte>
-        {reapprovisionnement ? <Badge texte={LIBELLES_REAPPRO[reapprovisionnement] || reapprovisionnement} ton='info' /> : null}
+        {reapprovisionnement && reapprovisionnement !== 'NONE'
+          ? <Badge texte={LIBELLES_REAPPRO[reapprovisionnement] || reapprovisionnement} ton='info' />
+          : null}
       </Rangee>
       <View accessibilityLabel={`Occupation ${formaterNombre(valeur, 1)} %`} style={{ height: 8, borderRadius: rayon.plein, backgroundColor: couleurs.fondNeutre, overflow: 'hidden' }}>
         <View style={{ width: `${valeur}%`, height: '100%', backgroundColor: valeur >= 90 ? couleurs.danger : couleurs.primaire }} />

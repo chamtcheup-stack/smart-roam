@@ -111,7 +111,9 @@ export const statutNumero = (statut: string): Libelle => ({
   AWAITING_ARRIVAL: { texte: 'En attente d\'arrivée', ton: 'info' },
   ACTIVE: { texte: 'Actif', ton: 'succes' },
   PARKED: { texte: 'En parking', ton: 'neutre' },
-  SUSPENDED: { texte: 'Suspendu', ton: 'danger' }
+  SUSPENDED: { texte: 'Suspendu', ton: 'danger' },
+  RESERVED: { texte: 'Réservé', ton: 'neutre' },
+  EXPIRED: { texte: 'Expiré', ton: 'neutre' }
 } as Record<string, Libelle>)[statut] || { texte: statut, ton: 'neutre' }
 
 export const statutVoyage = (statut: string): Libelle => ({
@@ -129,6 +131,7 @@ export const statutKYC = (statut: string | null | undefined): Libelle => ({
 
 export const statutEsim = (statut: string): Libelle => ({
   ACTIVE: { texte: 'Active', ton: 'succes' },
+  SUSPENDED: { texte: 'Suspendue', ton: 'danger' },
   EXPIRED: { texte: 'Expirée', ton: 'neutre' }
 } as Record<string, Libelle>)[statut] || { texte: statut, ton: 'neutre' }
 

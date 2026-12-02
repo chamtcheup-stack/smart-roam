@@ -46,7 +46,7 @@ function PaysVisites () {
       {historique.isSuccess && historique.data.length === 0 ? <EtatVide icone='earth-outline' texte='Aucun voyage enregistré pour le moment.' /> : null}
       {(historique.data || []).map((voyage, index) => (
         <ElementListe
-          key={voyage.history_id || `${voyage.country_iso}-${index}`}
+          key={voyage.travel_id || `${voyage.country_iso}-${index}`}
           titre={`${drapeau(voyage.country_iso)} ${nomPays(voyage.country_iso)}`}
           sousTitre={voyage.arrival_detected_at ? `Arrivée le ${formaterDate(voyage.arrival_detected_at)}` : `Déclaré le ${formaterDate(voyage.declaration_time)}`}
           droite={<Badge texte={voyage.arrival_detected_at ? 'Arrivée détectée' : 'Déclaré'} ton={voyage.arrival_detected_at ? 'succes' : 'neutre'} />}

@@ -188,6 +188,11 @@ export interface paths {
                         pin: string;
                         /** @description Identifiant stable de l'appareil (anti-fraude) */
                         deviceId?: string;
+                        /**
+                         * @description Système de l'appareil (casse indifférente) ; ios et android sont enregistrés avec l'appareil
+                         * @enum {string}
+                         */
+                        platform?: "ios" | "android" | "web";
                     };
                 };
             };
@@ -766,6 +771,222 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/{userId}/abonnement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        /** Forfait du compte et abonnement en cours */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Forfait (users.plan_id) et abonnement (subscription) ; null si aucun */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseAbonnement"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        /**
+         * Changer de forfait et/ou régler le renouvellement automatique
+         * @description Un nouveau forfait ouvre une nouvelle période d'abonnement. Le renouvellement
+         *     automatique ne concerne que les forfaits mensuels. Aucun paiement n'est
+         *     prélevé tant qu'Orange Money n'est pas branché.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Forfait actif de /api/forfaits */
+                        planId?: string;
+                        autoRenew?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Abonnement mis à jour */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseAbonnement"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/residence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        /** Lieu de vie et déclarations d'installation à l'étranger */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Situation de résidence et déclarations, la plus récente d'abord */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseResidence"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        put?: never;
+        /**
+         * Déclarer un changement de lieu de vie
+         * @description Met à jour residence_status et current_residence_country ; une installation hors
+         *     du pays de résidence crée une déclaration (residence_declaration) suivie par le support.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        residenceStatus: "RESIDENT" | "EXPAT_PERMANENT" | "STUDENT_ABROAD" | "DIGITAL_NOMAD";
+                        /** @example FR */
+                        currentResidenceCountry?: string;
+                        /**
+                         * @description Par défaut : déduit du statut
+                         * @enum {string}
+                         */
+                        residenceType?: "TEMPORARY" | "LONG_TERM" | "PERMANENT" | "STUDENT";
+                    };
+                };
+            };
+            responses: {
+                /** @description Changement enregistré */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseChangementResidence"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/residence/{declarationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Suivre une installation à l'étranger (ADMIN / SERVICE) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                    declarationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        kycLocalStatus?: "NOT_STARTED" | "IN_PROGRESS" | "VERIFIED" | "REJECTED";
+                        billingTransferred?: boolean;
+                        orangeMoneyTransferred?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Déclaration mise à jour */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseSuiviResidence"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/security/pin/create": {
         parameters: {
             query?: never;
@@ -959,6 +1180,8 @@ export interface paths {
                 query?: {
                     /** @description Limiter aux alertes d'un compte */
                     userId?: string;
+                    /** @description Seulement les alertes pas encore traitées */
+                    ouvertes?: boolean;
                     limit?: components["parameters"]["Limite"];
                     offset?: components["parameters"]["Decalage"];
                 };
@@ -981,6 +1204,46 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/fraud-alerts/{alertId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Marquer une alerte de fraude comme traitée (ADMIN / SERVICE) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    alertId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alerte traitée (resolved_at) ; un nouvel appel ne change pas la date */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseAlerte"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -1063,6 +1326,10 @@ export interface paths {
                         dateDepart: string;
                         /** Format: date */
                         dateRetour?: string;
+                        /** @description eSIM achetée ailleurs (mode BYOE) : aucune eSIM locale fournie */
+                        esimPersonnelle?: boolean;
+                        /** @description Opérateur de cette eSIM */
+                        fournisseurEsim?: string;
                     };
                 };
             };
@@ -1086,6 +1353,15 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["RequeteInvalide"];
+                /** @description Limite de numéros du forfait atteinte (code LIMITE_FORFAIT) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Erreur"];
+                    };
+                };
                 409: components["responses"]["Conflit"];
                 503: components["responses"]["Indisponible"];
             };
@@ -2038,13 +2314,52 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Liste { code, nom, numerosDisponibles, zoneRoaming } */
+                /** @description Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible } */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["ListePays"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forfaits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forfaits Smart Roam proposés à l'inscription (actifs, du moins cher au plus cher)
+         * @description Liste vide si la base n'a pas de catalogue de forfaits (table subscription_plan).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Liste des forfaits actifs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ListeForfaits"];
                     };
                 };
             };
@@ -2666,15 +2981,26 @@ export interface components {
              */
             displayName?: string;
             /**
-             * @description RESIDENT (par défaut) = vit dans le pays de résidence ; NON_RESIDENT = y séjourne temporairement.
+             * @description RESIDENT (par défaut) : vit dans le pays de résidence ; sinon expatrié, étudiant à l'étranger ou nomade numérique.
              * @enum {string}
              */
-            residenceStatus?: "RESIDENT" | "NON_RESIDENT";
+            residenceStatus?: "RESIDENT" | "EXPAT_PERMANENT" | "STUDENT_ABROAD" | "DIGITAL_NOMAD";
+            /**
+             * @description Pays où le client vit actuellement (référencé dans /api/pays), pour un statut autre que RESIDENT ; pour un résident, c'est le pays de résidence.
+             * @example FR
+             */
+            currentResidenceCountry?: string;
+            /**
+             * @description Numéro du compte Orange Money (format international).
+             * @example +237699123456
+             */
+            orangeMoneyAccountId?: string;
             /**
              * @description Premier PIN (4 chiffres, ni répétition ni suite). Sans lui, le définir ensuite avec POST /api/security/pin/create.
              * @example 4826
              */
             pin?: string;
+            /** @description Forfait choisi (identifiant d'un forfait actif de /api/forfaits) */
             planId?: string;
             /**
              * @description Code SMS (POST /api/auth/otp, motif INSCRIPTION) ; obligatoire si OTP_REQUIRED (production, démo).
@@ -2725,7 +3051,12 @@ export interface components {
             home_orange_affiliate?: string | null;
             data_region?: string | null;
             plan_id?: string | number | null;
+            /** @description RESIDENT, EXPAT_PERMANENT, STUDENT_ABROAD ou DIGITAL_NOMAD */
             residence_status?: string | null;
+            /** @description Pays où le client vit actuellement */
+            current_residence_country?: string | null;
+            /** @description Numéro du compte Orange Money */
+            orange_money_account_id?: string | null;
             global_identity_status?: string | null;
             user_origin_type?: string | null;
             created_at?: string | null;
@@ -2789,13 +3120,98 @@ export interface components {
             numerosDisponibles: boolean;
             /** @example EU_FREE */
             zoneRoaming: string | null;
+            /**
+             * @description Monnaie locale (ISO 4217)
+             * @example EUR
+             */
+            devise: string | null;
+            /** @description Une eSIM locale peut être fournie dans ce pays */
+            esimDisponible: boolean;
+        };
+        Abonnement: {
+            subscription_id: string;
+            user_id?: string;
+            plan_id: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "SUSPENDED" | "CANCELLED" | "EXPIRED";
+            /** @enum {string|null} */
+            billing_cycle?: "MONTHLY" | "PER_TRIP" | null;
+            current_period_start?: string | null;
+            /** @description Échéance de la période (forfait mensuel) */
+            current_period_end?: string | null;
+            auto_renew?: boolean | null;
+            /** @description Mandat de prélèvement Orange Money (à brancher) */
+            orange_money_mandate_id?: string | null;
+            created_at?: string | null;
+            cancelled_at?: string | null;
+        };
+        ReponseAbonnement: {
+            message?: string;
+            forfait: components["schemas"]["Forfait"] | null;
+            abonnement: components["schemas"]["Abonnement"] | null;
+        };
+        DeclarationResidence: {
+            declaration_id: string;
+            user_id: string;
+            origin_country: string | null;
+            destination_country: string | null;
+            /** @enum {string} */
+            residence_type: "TEMPORARY" | "LONG_TERM" | "PERMANENT" | "STUDENT";
+            declared_at?: string | null;
+            /** @enum {string} */
+            kyc_local_status: "NOT_STARTED" | "IN_PROGRESS" | "VERIFIED" | "REJECTED";
+            billing_transferred?: boolean | null;
+            orange_money_transferred?: boolean | null;
+        };
+        ReponseResidence: {
+            /** @enum {string} */
+            statut: "RESIDENT" | "EXPAT_PERMANENT" | "STUDENT_ABROAD" | "DIGITAL_NOMAD";
+            paysResidence: string | null;
+            paysVie: string | null;
+            declarations: components["schemas"]["DeclarationResidence"][];
+        };
+        ReponseChangementResidence: {
+            message: string;
+            user: components["schemas"]["Utilisateur"];
+            declaration: components["schemas"]["DeclarationResidence"] | null;
+        };
+        ReponseSuiviResidence: {
+            message: string;
+            declaration: components["schemas"]["DeclarationResidence"];
+        };
+        ReponseAlerte: {
+            message: string;
+            alerte: components["schemas"]["AlerteFraude"];
+        };
+        Forfait: {
+            id: string;
+            /** @example Smart Roam Plus */
+            nom: string;
+            /** @description Prix en francs CFA (XAF) */
+            prix: number;
+            /**
+             * @description Gratuit, par mois ou par voyage
+             * @enum {string}
+             */
+            facturation: "FREE" | "MONTHLY" | "PER_TRIP";
+            /** @description Nombre maximal de numéros locaux */
+            numerosMax: number;
+            esimIncluse: boolean;
+            /** @description Option CDA du forfait (subscription_plan.includes_cda) */
+            cdaIncluse: boolean;
+            /** @description Option MHNV du forfait (subscription_plan.includes_mhnv) */
+            mhnvIncluse: boolean;
+        };
+        ListeForfaits: {
+            forfaits: components["schemas"]["Forfait"][];
+            total: number;
         };
         ListePays: {
             pays: components["schemas"]["Pays"][];
             total: number;
         };
         /** @enum {string} */
-        StatutNumero: "AWAITING_ARRIVAL" | "ACTIVE" | "PARKED" | "SUSPENDED";
+        StatutNumero: "AWAITING_ARRIVAL" | "ACTIVE" | "PARKED" | "SUSPENDED" | "RESERVED" | "EXPIRED";
         NumeroVirtuel: {
             number_id: string;
             user_id: string;
@@ -2810,6 +3226,10 @@ export interface components {
             mirror_display_name?: string | null;
             mirror_avatar_url?: string | null;
             mirror_synced_at?: string | null;
+            /** @description AUTO (signaux), PREDICTIVE (prédiction acceptée) ou MANUAL */
+            activation_mode?: string | null;
+            /** @description Dernier appel reçu */
+            last_used_at?: string | null;
             created_at?: string | null;
         };
         PageNumeros: components["schemas"]["Page"] & {
@@ -2846,6 +3266,8 @@ export interface components {
             number_id?: string | null;
             vault_prepared?: boolean | null;
             has_own_esim?: boolean | null;
+            /** @description Opérateur de l'eSIM personnelle */
+            own_esim_provider?: string | null;
             declaration_time: string;
             arrival_confirmed_at?: string | null;
             return_confirmed_at?: string | null;
@@ -2936,6 +3358,8 @@ export interface components {
             /** @example ACTIVE */
             status: string;
             activated_at?: string | null;
+            /** @description Échéance enregistrée du forfait */
+            expires_at?: string | null;
             /** @description Échéance calculée du forfait (null sans échéance) */
             expire_le?: string | null;
         };
@@ -2986,6 +3410,8 @@ export interface components {
             rate_source?: string | null;
             rate_timestamp?: string | null;
             status: string;
+            /** @description Signalée par le contrôle anti-fraude (lutte contre le blanchiment) */
+            aml_flagged?: boolean | null;
             created_at: string;
         };
         PageTransactions: components["schemas"]["Page"] & {
@@ -3006,7 +3432,9 @@ export interface components {
             /** @enum {string} */
             data_type: "PROFILE" | "AVATAR" | "LOCATION" | "TRANSACTION";
             is_granted: boolean;
-            granted_at: string;
+            granted_at: string | null;
+            /** @description Date du retrait de l'accord */
+            revoked_at?: string | null;
             expires_at?: string | null;
             /** @example RGPD_CONSENT */
             legal_basis: string;
@@ -3065,14 +3493,20 @@ export interface components {
             acceptee: boolean;
         };
         VoyageHistorique: {
-            history_id?: string;
+            travel_id?: string;
             user_id: string;
             country_iso: string;
             declared_destination?: string | null;
             declaration_time?: string | null;
             arrival_detected_at?: string | null;
-            /** @description AUTO (arrivée détectée) ou MANUAL */
+            /** @description Signal décisif de l'arrivée (CELL_ID, MCC_MNC, WIFI, IP), ou MANUAL (déclaration) */
             detection_method?: string | null;
+            /** @description Score de confiance de l'arrivée (0 à 100) */
+            confidence_score?: number | null;
+            /** @description Départ du pays (retour détecté) */
+            departure_detected_at?: string | null;
+            /** @description Voyage déclaré depuis une suggestion de la prédiction */
+            was_predictive?: boolean | null;
             created_at?: string | null;
         };
         PageHistorique: components["schemas"]["Page"] & {
@@ -3086,8 +3520,12 @@ export interface components {
             total_numbers: number;
             allocated_count: number;
             status: string;
-            /** @description REORDER_REQUIRED, REORDER_PENDING ou REORDER_CONFIRMED */
+            /** @description NONE, REORDER_PENDING ou REORDER_CONFIRMED */
             reorder_status?: string | null;
+            /** @description Seuil d'alerte du pool (pourcentage d'occupation) */
+            alert_threshold_pct?: number | null;
+            /** @description Quantité minimale commandée */
+            reorder_quantity?: number | null;
             /** @example 90.5% */
             tauxOccupation: string;
             /** @example 0.905 */
@@ -3129,18 +3567,25 @@ export interface components {
             alert_id?: string;
             profile_id?: string | null;
             user_id: string;
-            /** @description AMOUNT, FREQUENCY, LOCATION, DEVICE ou ML_DETECTION */
+            /** @description AMOUNT, FREQUENCY, LOCATION ou DEVICE (triggered_by.origine : REGLE ou STATISTIQUE) */
             alert_type: string;
             anomaly_score: number;
-            /** @description ALERT_ONLY ou SUSPEND_NUMBER */
+            /** @description ALERT_ONLY, SUSPEND_NUMBER ou BLOCK_ACCOUNT */
             action_taken: string;
             triggered_by?: {
+                /**
+                 * @description Règle déterministe ou score statistique
+                 * @enum {string}
+                 */
+                origine?: "REGLE" | "STATISTIQUE";
                 transaction_id?: string | null;
                 /** @description Montant équivalent en XAF */
                 montant?: number;
                 devise?: string | null;
                 pays?: string | null;
             } | null;
+            /** @description Date de traitement par le support (null si ouverte) */
+            resolved_at?: string | null;
             created_at?: string | null;
         };
         PageAlertes: components["schemas"]["Page"] & {

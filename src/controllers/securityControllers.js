@@ -184,16 +184,19 @@ const analyserRequeteWAF = async (req, res) => {
 const listerAlertesFraude = async (req, res) => {
   const page = v.pagination(req.query)
   const userId = v.identifiant(req.query.userId, 'userId', { optionnel: true })
+  // ?ouvertes=true : alertes pas encore traitées par le support (resolved_at vide).
+  const ouvertes = v.booleen(req.query.ouvertes, 'ouvertes', { optionnel: true, defaut: false })
 
-  const lire = (trierParDate) => {
+  const lire = (complet) => {
     let requete = supabase.from('fraud_alert').select('*', { count: 'exact' })
     if (userId) requete = requete.eq('user_id', userId)
-    if (trierParDate) requete = requete.order('created_at', { ascending: false })
+    if (complet && ouvertes) requete = requete.is('resolved_at', null)
+    if (complet) requete = requete.order('created_at', { ascending: false })
     return requete.range(page.offset, page.offset + page.limit - 1)
   }
 
   let resultat = await lire(true)
-  if (resultat.error && estColonneAbsente(resultat.error)) resultat = await lire(false) // sans created_at
+  if (resultat.error && estColonneAbsente(resultat.error)) resultat = await lire(false) // sans created_at ni resolved_at
   if (resultat.error) {
     if (estTableAbsente(resultat.error)) return res.status(200).json({ alertes: [], total: 0, ...page, disponible: false })
     throw new ErreurBase('lecture des alertes de fraude', resultat.error)
@@ -205,6 +208,29 @@ const listerAlertesFraude = async (req, res) => {
     ...page,
     disponible: true
   })
+}
+
+// ════════════════════════════════════════════
+// PUT /api/security/fraud-alerts/:alertId/resolve   (ADMIN / SERVICE)
+// Marquer une alerte comme traitée (fraud_alert.resolved_at) après examen
+// par le support. Répéter l'appel ne change pas la date de traitement.
+// ════════════════════════════════════════════
+const resoudreAlerteFraude = async (req, res) => {
+  const alertId = v.identifiant(req.params.alertId, 'alertId')
+  const alerte = donnees(
+    await supabase.from('fraud_alert').select('*').eq('alert_id', alertId).maybeSingle(),
+    'lecture de l\'alerte de fraude'
+  )
+  if (!alerte) throw introuvable('Alerte de fraude introuvable')
+  if (alerte.resolved_at) return res.status(200).json({ message: 'Alerte déjà traitée', alerte })
+
+  const traiteeLe = new Date().toISOString()
+  const lignes = donnees(
+    await supabase.from('fraud_alert').update({ resolved_at: traiteeLe }).eq('alert_id', alertId).is('resolved_at', null).select(),
+    'traitement de l\'alerte de fraude'
+  ) || []
+  void auditerRequete(req, { userId: alerte.user_id, entite: 'SECURITY', action: `ALERTE_TRAITEE_${alertId}` })
+  return res.status(200).json({ message: 'Alerte marquée comme traitée', alerte: lignes[0] || { ...alerte, resolved_at: traiteeLe } })
 }
 
 // ════════════════════════════════════════════
@@ -259,5 +285,6 @@ module.exports = {
   deverrouillerCompte,
   analyserRequeteWAF,
   listerAlertesFraude,
+  resoudreAlerteFraude,
   reactiverNumero
 }

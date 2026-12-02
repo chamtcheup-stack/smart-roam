@@ -100,7 +100,7 @@ const etatDemo = () => {
       pays: pool.country_iso,
       occupation: `${((100 * pool.allocated_count) / pool.total_numbers).toFixed(1)} %`,
       disponibles: pool.total_numbers - pool.allocated_count,
-      reapprovisionnement: pool.reorder_status || null
+      reapprovisionnement: pool.reorder_status && pool.reorder_status !== 'NONE' ? pool.reorder_status : null
     })),
     evenementsAudit: table('audit_log').length,
     derniersEvenements: table('audit_log').slice(-10).reverse().map((ligne) => ({

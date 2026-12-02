@@ -10,7 +10,7 @@ import { useSession } from '../../session/SessionContext'
 import { Badge, Bouton, Carte, Champ, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Separateur, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { drapeau, formaterDateHeure, formaterMontant, formaterNombre, normaliserTelephone, telephoneValide } from '../../utils/format'
-import { ACTIONS_ALERTE, TYPES_ALERTE } from '../../utils/fraude'
+import { ACTIONS_ALERTE, TYPES_ALERTE, origineAlerte } from '../../utils/fraude'
 
 const LIVRAISON_STANDARD = 10_000
 
@@ -127,6 +127,7 @@ function LigneAlerte ({ alerte }: { alerte: AlerteFraude }) {
       </Rangee>
       <Texte petit secondaire>
         {ACTIONS_ALERTE[alerte.action_taken] || alerte.action_taken}
+        {origineAlerte(declencheur?.origine)}
         {declencheur?.montant ? ` · ${formaterMontant(declencheur.montant, declencheur.devise || 'XAF')}` : ''}
         {declencheur?.pays ? ` · ${drapeau(declencheur.pays)} ${declencheur.pays}` : ''}
         {alerte.created_at ? ` · ${formaterDateHeure(alerte.created_at)}` : ''}

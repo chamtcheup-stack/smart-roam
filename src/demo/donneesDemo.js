@@ -40,8 +40,31 @@ const ID = Object.freeze({
   partenaireBE: 'de000000-0000-4000-8005-000000000003',
   partenaireMA: 'de000000-0000-4000-8005-000000000004',
   profilFraudeAwa: 'de000000-0000-4000-8006-000000000001',
-  profilFraudeMoussa: 'de000000-0000-4000-8006-000000000002'
+  profilFraudeMoussa: 'de000000-0000-4000-8006-000000000002',
+  forfaitFree: 'de000000-0000-4000-8008-000000000001',
+  forfaitResidence: 'de000000-0000-4000-8008-000000000002',
+  forfaitPlus: 'de000000-0000-4000-8008-000000000003',
+  forfaitEssentiel: 'de000000-0000-4000-8008-000000000004',
+  forfaitPremium: 'de000000-0000-4000-8008-000000000005',
+  forfaitFamille: 'de000000-0000-4000-8008-000000000006',
+  forfaitBusiness: 'de000000-0000-4000-8008-000000000007'
 })
+
+// Catalogue de forfaits identique à celui de la base réelle (subscription_plan).
+const FORFAITS_DEMO = Object.freeze([
+  { plan_id: ID.forfaitFree, name: 'Smart Roam Free', price_xaf: 0, billing_type: 'FREE', max_virtual_numbers: 1, includes_esim: false, includes_cda: false, includes_mhnv: false },
+  { plan_id: ID.forfaitResidence, name: 'Smart Roam Résidence', price_xaf: 0, billing_type: 'MONTHLY', max_virtual_numbers: 2, includes_esim: true, includes_cda: true, includes_mhnv: true },
+  { plan_id: ID.forfaitPlus, name: 'Smart Roam Plus', price_xaf: 2500, billing_type: 'MONTHLY', max_virtual_numbers: 3, includes_esim: false, includes_cda: true, includes_mhnv: true },
+  { plan_id: ID.forfaitEssentiel, name: 'Pack Mobilité Essentiel', price_xaf: 4500, billing_type: 'PER_TRIP', max_virtual_numbers: 2, includes_esim: true, includes_cda: true, includes_mhnv: false },
+  { plan_id: ID.forfaitPremium, name: 'Smart Roam Premium', price_xaf: 6000, billing_type: 'MONTHLY', max_virtual_numbers: 10, includes_esim: true, includes_cda: true, includes_mhnv: true },
+  { plan_id: ID.forfaitFamille, name: 'Pack Mobilité Famille', price_xaf: 9000, billing_type: 'MONTHLY', max_virtual_numbers: 3, includes_esim: true, includes_cda: true, includes_mhnv: true },
+  { plan_id: ID.forfaitBusiness, name: 'Pack Mobilité Business', price_xaf: 12000, billing_type: 'MONTHLY', max_virtual_numbers: 5, includes_esim: true, includes_cda: true, includes_mhnv: true }
+].map((forfait) => Object.freeze({ ...forfait, is_active: true })))
+
+// Forfait choisi par chaque personnage.
+const FORFAIT_COMPTE = Object.freeze({ awa: ID.forfaitEssentiel, moussa: ID.forfaitBusiness })
+const PROFIL_FRAUDE_COMPTE = Object.freeze({ awa: ID.profilFraudeAwa, moussa: ID.profilFraudeMoussa })
+const DEVISES = Object.freeze({ CM: 'XAF', SN: 'XOF', CI: 'XOF', FR: 'EUR', BE: 'EUR', MA: 'MAD' })
 
 // Comptes présentés publiquement par GET /api/demo (PIN compris : démo uniquement).
 const COMPTES_DEMO = Object.freeze([
@@ -105,7 +128,7 @@ const transactionPassee = ({ userId, deviseSource, deviseCible, montant, date })
     commission_amount: commission,
     net_amount: montantNet,
     exchange_rate: Number(taux.toPrecision(8)),
-    rate_source: 'PARITE_FIXE',
+    rate_source: 'BEAC', // parité fixe du franc CFA (valeurs admises : BCE, BEAC, XE)
     rate_timestamp: date,
     status: 'CONFIRMED',
     created_at: date
@@ -131,8 +154,11 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
     pin_hash: hachages[i].hash,
     pin_salt: hachages[i].sel,
     deleted_at: null,
-    plan_id: null,
+    plan_id: FORFAIT_COMPTE[compte.cle] || null,
     residence_status: 'RESIDENT',
+    current_residence_country: compte.pays,
+    orange_money_account_id: compte.role === 'USER' ? compte.telephone : null,
+    behavior_profile_id: PROFIL_FRAUDE_COMPTE[compte.cle] || null,
     global_identity_status: 'SYNCED',
     user_origin_type: 'ORANGE_NATIVE',
     display_name: compte.nom,
@@ -149,13 +175,19 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
     { country_iso: 'FR', name_fr: 'France', did_enabled: true, roaming_zone: 'EU_FREE' },
     { country_iso: 'BE', name_fr: 'Belgique', did_enabled: true, roaming_zone: 'EU_FREE' },
     { country_iso: 'MA', name_fr: 'Maroc', did_enabled: true, roaming_zone: null }
-  ].map((ligne) => ({ ...ligne, data_region: region(ligne.country_iso) }))
+  ].map((ligne) => ({
+    ...ligne,
+    data_region: region(ligne.country_iso),
+    currency_iso: DEVISES[ligne.country_iso],
+    esim_enabled: ligne.did_enabled
+  }))
 
   // Pool français à 90,5 % : le JIT Stock Manager doit commander (algo 19).
+  // reorder_status « NONE » : aucune commande en cours (valeur par défaut de la base).
   const pools = [
-    { pool_id: ID.poolFR, country_iso: 'FR', range_start: '+33639980000', range_end: '+33639989999', total_numbers: 10000, allocated_count: 9050, status: 'ACTIVE', reorder_status: null },
-    { pool_id: ID.poolBE, country_iso: 'BE', range_start: '+32460990000', range_end: '+32460990999', total_numbers: 1000, allocated_count: 120, status: 'ACTIVE', reorder_status: null },
-    { pool_id: ID.poolMA, country_iso: 'MA', range_start: '+212600990000', range_end: '+212600990999', total_numbers: 1000, allocated_count: 3, status: 'ACTIVE', reorder_status: null }
+    { pool_id: ID.poolFR, country_iso: 'FR', range_start: '+33639980000', range_end: '+33639989999', total_numbers: 10000, allocated_count: 9050, status: 'ACTIVE', reorder_status: 'NONE' },
+    { pool_id: ID.poolBE, country_iso: 'BE', range_start: '+32460990000', range_end: '+32460990999', total_numbers: 1000, allocated_count: 120, status: 'ACTIVE', reorder_status: 'NONE' },
+    { pool_id: ID.poolMA, country_iso: 'MA', range_start: '+212600990000', range_end: '+212600990999', total_numbers: 1000, allocated_count: 3, status: 'ACTIVE', reorder_status: 'NONE' }
   ]
 
   const numeros = [
@@ -225,13 +257,14 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
   // Historique d'Awa : Paris à cette période il y a 1 et 2 ans, Paris il y a
   // 5 mois, Dakar il y a 3 mois. Multiples de 7 jours : même jour de semaine
   // qu'aujourd'hui → prédiction « France » à 77,5 % (algo 06).
-  const voyagePasse = (userId, paysISO, joursArrivee, methode = 'AUTO') => ({
+  const voyagePasse = (userId, paysISO, joursArrivee, methode = 'MCC_MNC') => ({
     user_id: userId,
     country_iso: paysISO,
     declared_destination: paysISO,
     declaration_time: date(joursArrivee - 3),
     arrival_detected_at: date(joursArrivee),
     detection_method: methode,
+    confidence_score: methode === 'MANUAL' ? null : 100,
     created_at: date(joursArrivee - 3)
   })
   const historique = [
@@ -280,7 +313,7 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
     trip_declaration: voyages,
     travel_history: historique,
     forwarding_rule: [
-      { rule_id: ID.regleMoussa, user_id: ID.moussa, number_id: ID.numeroMoussaBE, trigger_condition: 'NO_ANSWER', action: 'VOICEMAIL', target_number: null, priority: 1, is_active: true, created_at: date(-5) }
+      { rule_id: ID.regleMoussa, user_id: ID.moussa, number_id: ID.numeroMoussaBE, trigger_condition: 'NO_ANSWER', action: 'VOICEMAIL', target_number: null, priority: 1, is_active: true, updated_at: date(-5) }
     ],
     esim_profile: [
       { user_id: ID.moussa, number_id: ID.numeroMoussaBE, iccid: genererICCID('BE'), provider_id: ID.partenaireBE, country_iso: 'BE', plan_type: 'WEEK', data_quota_mb: QUOTA_DATA_MO.WEEK, data_used_mb: 312, status: 'ACTIVE', activated_at: date(-3) }
@@ -293,10 +326,23 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
     ],
     fraud_profile: profilsFraude,
     fraud_alert: [],
-    device: COMPTES_DEMO.map((compte, i) => ({ user_id: compte.userId, device_id: compte.deviceId, last_seen_at: date(-1 - i) })),
+    // Appareils habituels : empreinte envoyée par l'application (device_fingerprint).
+    device: COMPTES_DEMO.map((compte, i) => ({
+      user_id: compte.userId,
+      device_fingerprint: compte.deviceId,
+      platform: compte.role === 'USER' ? 'ANDROID' : null,
+      last_seen_at: date(-1 - i)
+    })),
+    subscription_plan: FORFAITS_DEMO.map((forfait) => ({ ...forfait })),
+    // Abonnements en cours : Awa paie au voyage, Moussa au mois (renouvelé automatiquement).
+    subscription: [
+      { user_id: ID.awa, plan_id: ID.forfaitEssentiel, status: 'ACTIVE', billing_cycle: 'PER_TRIP', current_period_start: date(-800), current_period_end: null, auto_renew: false, created_at: date(-800) },
+      { user_id: ID.moussa, plan_id: ID.forfaitBusiness, status: 'ACTIVE', billing_cycle: 'MONTHLY', current_period_start: date(-10), current_period_end: date(20), auto_renew: true, created_at: date(-400) }
+    ],
+    residence_declaration: [],
     session: [],
     audit_log: []
   }
 }
 
-module.exports = { ID, COMPTES_DEMO, NUMEROS_DEMO, construireDonneesDemo }
+module.exports = { ID, COMPTES_DEMO, NUMEROS_DEMO, FORFAITS_DEMO, construireDonneesDemo }

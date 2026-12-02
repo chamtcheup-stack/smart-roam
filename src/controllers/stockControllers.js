@@ -75,7 +75,12 @@ const confirmerReappro = async (req, res) => {
     throw conflit('Aucune commande de réapprovisionnement en attente pour ce pool', { statutReappro: pool.reorder_status || null })
   }
 
-  const miseAJour = { total_numbers: pool.total_numbers + quantite, reorder_status: 'REORDER_CONFIRMED' }
+  // Pool épuisé : de nouveau attribuable une fois livré.
+  const miseAJour = {
+    total_numbers: pool.total_numbers + quantite,
+    reorder_status: 'REORDER_CONFIRMED',
+    ...(pool.status === 'EXHAUSTED' ? { status: 'ACTIVE' } : {})
+  }
   if (pool.range_end) {
     const nouvelleFin = decalerNumero(pool.range_end, quantite)
     if (!nouvelleFin) throw requeteInvalide('La plage de numéros ne peut pas être étendue de cette quantité', { rangeEnd: pool.range_end })

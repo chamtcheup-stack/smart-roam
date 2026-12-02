@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Redirect, useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
+import { useForfaits } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { AlerteFraude, NumeroVirtuel, Utilisateur, Verrouillage } from '../../api/types'
 import { useSession } from '../../session/SessionContext'
@@ -18,8 +19,8 @@ import {
   statutKYC,
   statutNumero
 } from '../../utils/format'
-import { ACTIONS_ALERTE, TYPES_ALERTE } from '../../utils/fraude'
-import { libelleStatutResidence } from '../../utils/profil'
+import { LignesInformations } from '../../composants/LignesInformations'
+import { ACTIONS_ALERTE, TYPES_ALERTE, origineAlerte } from '../../utils/fraude'
 
 // Fiche d'un client pour le support : identité (KYC), verrouillage du compte,
 // numéros (levée de suspension) et alertes de fraude.
@@ -97,14 +98,16 @@ function SectionIdentite ({ utilisateur }: { utilisateur: Utilisateur }) {
     mutationFn: (statut: 'PENDING' | 'VERIFIED' | 'REJECTED') => api.modifierKYC(utilisateur.user_id, statut),
     onSuccess: actualiser
   })
+  const forfaits = useForfaits()
+  const forfait = (forfaits.data || []).find((f) => f.id === utilisateur.plan_id)
   const statut = utilisateur.kyc_status
   const enCours = modification.isPending ? modification.variables : null
 
   return (
     <Carte>
       <EnTeteCarte icone='id-card-outline' titre="Vérification d'identité (KYC)" droite={<Badge {...statutKYC(statut)} />} />
-      <Ligne libelle='Statut de résidence' valeur={libelleStatutResidence(utilisateur.residence_status)} />
-      <Ligne libelle='Opérateur d’origine' valeur={utilisateur.home_orange_affiliate || '—'} />
+      <Texte petit secondaire>Informations déclarées à l’inscription :</Texte>
+      <LignesInformations utilisateur={utilisateur} forfait={forfait} anciennete={false} />
       {statut === 'VERIFIED' && utilisateur.kyc_verified_at ? <Ligne libelle='Vérifiée le' valeur={formaterDate(utilisateur.kyc_verified_at)} /> : null}
       <Texte petit secondaire>Une identité vérifiée affiche le badge « identité vérifiée » sur le profil miroir du client à l’étranger.</Texte>
       <Rangee>
@@ -172,6 +175,7 @@ function SectionAlertes ({ userId }: { userId: string }) {
           </Rangee>
           <Texte petit secondaire>
             {ACTIONS_ALERTE[alerte.action_taken] || alerte.action_taken}
+            {origineAlerte(alerte.triggered_by?.origine)}
             {alerte.triggered_by?.montant ? ` · ${formaterMontant(alerte.triggered_by.montant, alerte.triggered_by.devise || 'XAF')}` : ''}
             {alerte.created_at ? ` · ${formaterDateHeure(alerte.created_at)}` : ''}
           </Texte>

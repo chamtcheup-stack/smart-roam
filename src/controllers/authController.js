@@ -62,6 +62,12 @@ const connexion = async (req, res) => {
   const telephone = v.telephone(req.body.phoneNumber, 'phoneNumber')
   const pin = v.pin(req.body.pin, 'pin')
   const deviceId = v.chaine(req.body.deviceId, 'deviceId', { optionnel: true, max: 128 }) || null
+  // Système du téléphone, enregistré avec l'appareil (device.platform : IOS ou ANDROID).
+  const plateforme = v.enumeration(req.body.platform, 'platform', {
+    optionnel: true,
+    valeurs: ['IOS', 'ANDROID', 'WEB'],
+    message: 'Plateforme invalide (ios, android ou web)'
+  }) || null
 
   const ip = req.ip || 'inconnue'
   const echecsIP = echecsParIP.lire(ip)
@@ -92,7 +98,7 @@ const connexion = async (req, res) => {
   void auditerRequete(req, { userId: utilisateur.user_id, entite: 'AUTH', action: 'CONNEXION_REUSSIE' })
 
   // Appareil enregistré : la règle anti-fraude DEVICE saura s'il est nouveau.
-  const appareilConnu = await enregistrerAppareil(utilisateur.user_id, deviceId)
+  const appareilConnu = await enregistrerAppareil(utilisateur.user_id, deviceId, new Date(), plateforme)
   const tokens = await genererTokens({
     userId: utilisateur.user_id,
     role: determinerRole(utilisateur),

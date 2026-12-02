@@ -2,17 +2,17 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
-import { useActualiserTout, useConsentements } from '../../api/requetes'
+import { useActualiserTout, useConsentements, useForfaits } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { Consentement } from '../../api/types'
 import { ConfirmationPIN, jetonSensibleValide, oublierJetonSensible } from '../../composants/ConfirmationPIN'
 import { EtatServeur } from '../../composants/EtatServeur'
+import { LignesInformations } from '../../composants/LignesInformations'
 import { useSession } from '../../session/SessionContext'
-import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
+import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { drapeau, formaterDate, formaterTelephone, libelleTypeDonnee, nomPays } from '../../utils/format'
 import { verifierNouveauPin } from '../../utils/pin'
-import { libelleStatutResidence } from '../../utils/profil'
 
 export default function Profil () {
   const { utilisateur, deconnecter } = useSession()
@@ -119,21 +119,15 @@ function MesInformations () {
   const { utilisateur } = useSession()
   const userId = utilisateur?.user_id || ''
   const fiche = useQuery({ queryKey: ['profil', userId], queryFn: () => api.ficheClient(userId), enabled: Boolean(userId) })
+  const forfaits = useForfaits()
   const profil = fiche.data?.user
+  const forfait = (forfaits.data || []).find((f) => f.id === profil?.plan_id)
   return (
     <Carte>
       <EnTeteCarte icone='person-outline' titre='Mes informations' />
       {fiche.isPending ? <Chargement /> : null}
       <Message texte={fiche.error ? messageErreur(fiche.error) : null} ton='danger' />
-      {profil
-        ? (
-          <>
-            <Ligne libelle='Statut de résidence' valeur={libelleStatutResidence(profil.residence_status)} />
-            <Ligne libelle='Opérateur d’origine' valeur={profil.home_orange_affiliate || '—'} />
-            <Ligne libelle='Client depuis' valeur={formaterDate(profil.created_at)} />
-          </>
-          )
-        : null}
+      {profil ? <LignesInformations utilisateur={profil} forfait={forfait} /> : null}
     </Carte>
   )
 }

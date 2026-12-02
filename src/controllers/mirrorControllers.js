@@ -73,13 +73,17 @@ const gererConsentement = async (req, res) => {
   const dataType = v.enumeration(req.body.dataType, 'dataType', { valeurs: TYPES_DONNEES, message: 'Type de donnée invalide' })
   const isGranted = v.booleen(req.body.isGranted, 'isGranted', { optionnel: true, defaut: true })
 
+  // Accord : nouvelle date d'accord et d'échéance. Retrait : l'accord passé
+  // reste daté ; la date du retrait est enregistrée (revoked_at) plus bas.
   const maintenant = new Date()
-  const champs = {
-    is_granted: isGranted,
-    granted_at: maintenant.toISOString(),
-    expires_at: new Date(maintenant.getTime() + DUREE_CONSENTEMENT_JOURS * 24 * 60 * 60 * 1000).toISOString(),
-    legal_basis: 'RGPD_CONSENT'
-  }
+  const champs = isGranted
+    ? {
+        is_granted: true,
+        granted_at: maintenant.toISOString(),
+        expires_at: new Date(maintenant.getTime() + DUREE_CONSENTEMENT_JOURS * 24 * 60 * 60 * 1000).toISOString(),
+        legal_basis: 'RGPD_CONSENT'
+      }
+    : { is_granted: false, legal_basis: 'RGPD_CONSENT' }
 
   // Mise à jour de l'enregistrement existant, sinon création (aucun doublon).
   const misAJour = donnees(
@@ -101,6 +105,13 @@ const gererConsentement = async (req, res) => {
       .single(),
     'création du consentement'
   )
+
+  // Date du retrait (data_sovereignty_consent.revoked_at), effacée si l'accord est redonné.
+  const revokedAt = isGranted ? null : maintenant.toISOString()
+  if (await executerSansEchec(
+    supabase.from('data_sovereignty_consent').update({ revoked_at: revokedAt }).eq('consent_id', consentement.consent_id),
+    'date de retrait du consentement'
+  )) consentement.revoked_at = revokedAt
 
   // Retrait du consentement : les données déjà publiées dans ce pays sont retirées.
   if (!isGranted && (dataType === 'PROFILE' || dataType === 'AVATAR')) {

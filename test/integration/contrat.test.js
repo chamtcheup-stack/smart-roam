@@ -91,6 +91,32 @@ test('opérations complémentaires (lectures, sessions, support, PIN oublié, su
   assert.equal((await appel('POST', '/api/security/pin/unlock', { jeton: support, corps: { userId: ID.moussa } })).statut, 200)
   assert.equal((await appel('POST', '/api/stock/check', { jeton: support, corps: { paysISO: 'FR' } })).statut, 200)
 
+  // Catalogue des forfaits (choix à l'inscription)
+  const forfaits = (await appel('GET', '/api/forfaits')).json.forfaits
+
+  // Abonnement : lecture, changement de forfait, renouvellement automatique
+  const { access_token: jetonAwa } = await connecter('awa')
+  assert.ok((await appel('GET', `/api/users/${ID.awa}/abonnement`, { jeton: jetonAwa })).json.abonnement)
+  const plus = forfaits.find((f) => f.nom === 'Smart Roam Plus')
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/abonnement`, { jeton: jetonAwa, corps: { planId: plus.id } })).statut, 200)
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/abonnement`, { jeton: jetonAwa, corps: { autoRenew: false } })).statut, 200)
+
+  // Lieu de vie : déclaration d'installation à l'étranger, puis suivi par le support
+  const demenagement = await appel('POST', `/api/users/${ID.awa}/residence`, {
+    jeton: jetonAwa, corps: { residenceStatus: 'STUDENT_ABROAD', currentResidenceCountry: 'FR' }
+  })
+  assert.equal(demenagement.statut, 201)
+  assert.equal((await appel('GET', `/api/users/${ID.awa}/residence`, { jeton: jetonAwa })).json.declarations.length, 1)
+  const suivi = await appel('PUT', `/api/users/${ID.awa}/residence/${demenagement.json.declaration.declaration_id}`, {
+    jeton: support, corps: { kycLocalStatus: 'IN_PROGRESS', billingTransferred: true }
+  })
+  assert.equal(suivi.statut, 200)
+
+  // Alerte de fraude traitée par le support
+  const alertes = (await appel('GET', '/api/security/fraud-alerts?ouvertes=true', { jeton: support })).json.alertes
+  assert.ok(alertes.length > 0)
+  assert.ok((await appel('PUT', `/api/security/fraud-alerts/${alertes[0].alert_id}/resolve`, { jeton: support })).json.alerte.resolved_at)
+
   // PIN oublié (code SMS affiché en démo)
   const telephoneMoussa = compte('moussa').telephone
   const sms = await appel('POST', '/api/auth/otp', { corps: { phoneNumber: telephoneMoussa, motif: 'PIN_OUBLIE' } })

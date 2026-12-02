@@ -15,7 +15,7 @@
 
 const supabase = require('../supabase')
 const logger = require('../utils/logger')
-const { donnees } = require('../utils/db')
+const { donnees, executerSansEchec } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
 const { variantesTelephone } = require('../utils/validation')
 
@@ -167,6 +167,11 @@ const moteurRegleForwarding = async (numeroAppele, numeroAppelant, statutLigneBr
   const action = choix ? choix.action : ACTION_RING
   const destination = choix ? choix.destination : numero.did_number
   journaliserDecision(numero.user_id, action, destination)
+  // Dernière utilisation du numéro (virtual_number.last_used_at) : sans attendre.
+  void executerSansEchec(
+    supabase.from('virtual_number').update({ last_used_at: new Date().toISOString() }).eq('number_id', numero.number_id),
+    'date de dernière utilisation du numéro'
+  )
 
   return {
     decision: action,

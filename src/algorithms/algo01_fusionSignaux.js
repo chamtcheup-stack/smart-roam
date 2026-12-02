@@ -17,7 +17,7 @@
 
 const supabase = require('../supabase')
 const logger = require('../utils/logger')
-const { donnees, executerSansEchec } = require('../utils/db')
+const { donnees, executerSansEchec, estColonneAbsente } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
 const {
   SEUIL_HAUTE,
@@ -49,8 +49,17 @@ const lirePaysOrigine = async (userId) => {
   return utilisateur ? utilisateur.country_of_residence : null
 }
 
+// Méthode de détection enregistrée dans l'historique (detection_method :
+// CELL_ID, MCC_MNC, WIFI, IP ou MANUAL) : le signal qui a le plus pesé.
+const METHODES_DETECTION = Object.freeze({ cellId: 'CELL_ID', mccMnc: 'MCC_MNC', wifi: 'WIFI', ip: 'IP' })
+const methodeDominante = (contributions = {}) => {
+  const [nom, valeur] = Object.entries(contributions).sort(([, a], [, b]) => (Number(b) || 0) - (Number(a) || 0))[0] || []
+  return Number(valeur) > 0 ? METHODES_DETECTION[nom] || 'MANUAL' : 'MANUAL'
+}
+
 // ── Procédures ──────────────────────────────────────────────
-const activerNumeroVirtuel = async (userId, paysDestination) => {
+// detection : { methode, score } du signal qui a confirmé l'arrivée.
+const activerNumeroVirtuel = async (userId, paysDestination, { methode = 'MANUAL', score = null } = {}) => {
   const maintenant = new Date().toISOString()
 
   donnees(
@@ -74,16 +83,39 @@ const activerNumeroVirtuel = async (userId, paysDestination) => {
     'activation du numéro virtuel'
   )
 
-  // Historique : date d'arrivée réelle (alimente la prédiction, algo 06).
-  await executerSansEchec(
-    supabase
-      .from('travel_history')
-      .update({ arrival_detected_at: maintenant, detection_method: 'AUTO' })
-      .eq('user_id', userId)
-      .eq('country_iso', paysDestination)
-      .is('arrival_detected_at', null),
-    'historique d\'arrivée'
-  )
+  // Mode d'activation (virtual_number.activation_mode) : automatique, sauf
+  // numéro préparé depuis une prédiction acceptée (PREDICTIVE, algo 06).
+  const activesIds = (numeros || []).map((numero) => numero.number_id)
+  if (activesIds.length > 0) {
+    await executerSansEchec(
+      supabase.from('virtual_number').update({ activation_mode: 'AUTO' }).in('number_id', activesIds).neq('activation_mode', 'PREDICTIVE'),
+      'mode d\'activation du numéro'
+    )
+  }
+
+  // Historique : date d'arrivée réelle (alimente la prédiction, algo 06),
+  // signal décisif, score de confiance et numéro activé. Ces deux derniers
+  // champs sont facultatifs : une base qui ne les a pas garde la date.
+  const numeroActive = activesIds[0] || null
+  const majHistorique = (champs) => supabase
+    .from('travel_history')
+    .update(champs)
+    .eq('user_id', userId)
+    .eq('country_iso', paysDestination)
+    .is('arrival_detected_at', null)
+  const arrivee = { arrival_detected_at: maintenant, detection_method: methode }
+  const complements = {
+    ...(Number.isFinite(score) ? { confidence_score: Math.round(score) } : {}),
+    ...(numeroActive ? { number_activated: numeroActive } : {})
+  }
+  let error = null
+  try {
+    ({ error } = await majHistorique({ ...arrivee, ...complements }))
+  } catch (erreur) {
+    error = erreur
+  }
+  if (error && estColonneAbsente(error)) await executerSansEchec(majHistorique(arrivee), 'historique d\'arrivée')
+  else if (error) logger.warn('Opération secondaire échouée : historique d\'arrivée', { code: error.code, message: error.message })
 
   logger.info('Arrivée confirmée : numéro virtuel activé', { userId, paysDestination, numeros: (numeros || []).length })
   return (numeros || []).length
@@ -110,6 +142,18 @@ const activerModeParking = async (userId, paysOrigine) => {
       .eq('user_id', userId)
       .eq('status', 'CONFIRMED'),
     'clôture du voyage'
+  )
+
+  // Historique : date de départ du pays visité (travel_history.departure_detected_at).
+  await executerSansEchec(
+    supabase
+      .from('travel_history')
+      .update({ departure_detected_at: maintenant })
+      .eq('user_id', userId)
+      .neq('country_iso', paysOrigine)
+      .not('arrival_detected_at', 'is', null)
+      .is('departure_detected_at', null),
+    'historique de départ'
   )
 
   logger.info('Retour détecté : mode parking activé', { userId, numeros: (numeros || []).length })
@@ -141,7 +185,10 @@ const fusionMultiSignaux = async (userId, signaux) => {
 
   // 1. Arrivée dans le pays déclaré
   if (!enVoyage && paysDetecte === paysDestination && scoreDestination.scoreFinal >= SEUIL_HAUTE) {
-    const numerosActives = await activerNumeroVirtuel(userId, paysDestination)
+    const numerosActives = await activerNumeroVirtuel(userId, paysDestination, {
+      methode: methodeDominante(scoreDestination.contributions),
+      score: scoreDestination.scoreFinal
+    })
     journaliser('ARRIVEE_CONFIRMEE', scoreDestination.scoreFinal)
     return { decision: 'ARRIVEE_CONFIRMEE', scoreConfiance: scoreDestination.scoreFinal, numerosActives, ...contexte }
   }

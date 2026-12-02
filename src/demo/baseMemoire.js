@@ -7,10 +7,38 @@
 //
 // Utilisée par le MODE DÉMO (aucune base réelle) et par les tests.
 // Fidélité au schéma (facultative) : une colonne inconnue est refusée
-// avec les codes d'erreur de PostgREST (42703 / PGRST204).
+// avec les codes d'erreur de PostgREST (42703 / PGRST204). Avec la
+// photographie de la base réelle (database/schema_reel.json), ses règles
+// s'appliquent aussi : valeurs autorisées (23514), champs obligatoires
+// (23502), identifiants uuid (22P02), unicités et valeurs par défaut.
 // ════════════════════════════════════════════════════════════
 
 const crypto = require('crypto')
+
+const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Valeur par défaut PostgreSQL simple (littéral, now(), gen_random_uuid()) ;
+// undefined pour une expression non reproduite.
+const valeurParDefaut = (defaut) => {
+  if (defaut === null || defaut === undefined) return undefined
+  if (defaut === 'now()') return new Date().toISOString()
+  if (defaut === 'gen_random_uuid()') return crypto.randomUUID()
+  if (defaut === 'true' || defaut === 'false') return defaut === 'true'
+  if (/^-?\d+(\.\d+)?$/.test(defaut)) return Number(defaut)
+  const texte = /^'(.*)'::[a-z ]+$/.exec(defaut)
+  return texte ? texte[1] : undefined
+}
+
+// Règles d'une table de la photographie (schema_reel.json → tables[nom]).
+const reglesDepuisPhotographie = ({ cle, uniques, colonnes, valeurs }) => ({
+  cle,
+  colonnes: Object.keys(colonnes),
+  uniques: uniques || [],
+  valeurs: valeurs || {},
+  obligatoires: Object.entries(colonnes).filter(([, c]) => !c.nul && c.defaut === null).map(([nom]) => nom),
+  defauts: Object.entries(colonnes).filter(([, c]) => c.defaut !== null).map(([nom, c]) => [nom, c.defaut]),
+  uuids: Object.entries(colonnes).filter(([, c]) => c.type === 'uuid').map(([nom]) => nom)
+})
 
 const CLES_PRIMAIRES = Object.freeze({
   users: 'user_id',
@@ -24,12 +52,13 @@ const CLES_PRIMAIRES = Object.freeze({
   data_sovereignty_consent: 'consent_id',
   fraud_profile: 'profile_id',
   fraud_alert: 'alert_id',
-  travel_history: 'history_id',
+  travel_history: 'travel_id',
   audit_log: 'log_id',
   session: 'session_id',
   mvno_partner: 'partner_id',
-  device: 'device_id_pk',
-  country: 'country_iso'
+  device: 'device_id',
+  country: 'country_iso',
+  subscription_plan: 'plan_id'
 })
 
 const estDateISO = (valeur) => typeof valeur === 'string' && /^\d{4}-\d{2}-\d{2}/.test(valeur) && !Number.isNaN(Date.parse(valeur))
@@ -68,10 +97,58 @@ const vers = (valeur) => (valeur instanceof Date ? valeur.toISOString() : valeur
 // (un serveur de démonstration ne doit pas accumuler de mémoire).
 // valeursParDefaut : les lignes chargées par reinitialiser() reçoivent, comme
 // dans PostgreSQL, leur clé primaire et leur date de création si elles manquent.
-const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schemas = {}, journaliser = true, valeursParDefaut = false } = {}) => {
+// photographie : tables de database/schema_reel.json ; ses colonnes, clés,
+// unicités, valeurs autorisées, champs obligatoires et valeurs par défaut
+// remplacent les options précédentes pour les tables qu'elle décrit.
+const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schemas = {}, journaliser = true, valeursParDefaut = false, photographie = null } = {}) => {
   const tables = {}
   const erreursForcees = new Map()
   const journal = []
+  const regles = {}
+  const clesPrimaires = { ...CLES_PRIMAIRES }
+  schemas = { ...schemas }
+  contraintesUniques = { ...contraintesUniques }
+  for (const [nom, description] of Object.entries(photographie || {})) {
+    const r = reglesDepuisPhotographie(description)
+    regles[nom] = r
+    schemas[nom] = r.colonnes
+    contraintesUniques[nom] = r.uniques
+    if (r.cle) clesPrimaires[nom] = r.cle
+  }
+
+  // Valeurs par défaut des colonnes absentes de la ligne insérée (comme PostgreSQL).
+  const appliquerDefauts = (nomTable, ligne) => {
+    for (const [colonne, defaut] of (regles[nomTable] || {}).defauts || []) {
+      if (ligne[colonne] !== undefined) continue
+      const valeur = valeurParDefaut(defaut)
+      if (valeur !== undefined) ligne[colonne] = valeur
+    }
+  }
+
+  // Règles de la base réelle sur les valeurs écrites : uuid, valeurs autorisées,
+  // champs obligatoires (complet : insertion ; partiel : mise à jour).
+  const verifierValeurs = (nomTable, ligne, complet) => {
+    const r = regles[nomTable]
+    if (!r) return null
+    for (const colonne of r.uuids) {
+      const valeur = ligne[colonne]
+      if (valeur !== null && valeur !== undefined && !REGEX_UUID.test(String(valeur))) {
+        return { code: '22P02', message: `invalid input syntax for type uuid: "${valeur}"` }
+      }
+    }
+    for (const [colonne, autorisees] of Object.entries(r.valeurs)) {
+      const valeur = ligne[colonne]
+      if (valeur !== null && valeur !== undefined && !autorisees.includes(valeur)) {
+        return { code: '23514', message: `new row for relation "${nomTable}" violates check constraint "${nomTable}_${colonne}_check"` }
+      }
+    }
+    for (const colonne of r.obligatoires) {
+      if ((complet || colonne in ligne) && (ligne[colonne] === null || ligne[colonne] === undefined)) {
+        return { code: '23502', message: `null value in column "${colonne}" of relation "${nomTable}" violates not-null constraint` }
+      }
+    }
+    return null
+  }
 
   const table = (nom) => {
     if (!tables[nom]) tables[nom] = []
@@ -110,6 +187,7 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
       this.valeurs = null
       this.optionsUpsert = {}
       this.colonnesUtilisees = new Set() // filtres et tris
+      this.valeursFiltrees = [] // [colonne, valeur] des filtres d'égalité (contrôle des uuid)
     }
 
     select (colonnes = '*', options = {}) {
@@ -127,13 +205,18 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
     update (patch) { this.operation = 'update'; this.valeurs = patch; return this }
     delete () { this.operation = 'delete'; return this }
 
-    eq (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => egal(l[c], v)); return this }
-    neq (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => !egal(l[c], v)); return this }
+    eq (c, v) { this.colonnesUtilisees.add(c); this.valeursFiltrees.push([c, v]); this.filtres.push((l) => egal(l[c], v)); return this }
+    neq (c, v) { this.colonnesUtilisees.add(c); this.valeursFiltrees.push([c, v]); this.filtres.push((l) => !egal(l[c], v)); return this }
     gt (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => l[c] != null && comparer(l[c], vers(v)) > 0); return this }
     gte (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => l[c] != null && comparer(l[c], vers(v)) >= 0); return this }
     lt (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => l[c] != null && comparer(l[c], vers(v)) < 0); return this }
     lte (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => l[c] != null && comparer(l[c], vers(v)) <= 0); return this }
-    in (c, valeurs) { this.colonnesUtilisees.add(c); this.filtres.push((l) => valeurs.some((v) => egal(l[c], v))); return this }
+    in (c, valeurs) {
+      this.colonnesUtilisees.add(c)
+      for (const v of valeurs) this.valeursFiltrees.push([c, v])
+      this.filtres.push((l) => valeurs.some((v) => egal(l[c], v)))
+      return this
+    }
     is (c, v) { this.colonnesUtilisees.add(c); this.filtres.push((l) => (v === null ? l[c] == null : l[c] === v)); return this }
     not (c, operateur, v) {
       this.colonnesUtilisees.add(c)
@@ -175,13 +258,16 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
     retry () { return this } // compatibilité postgrest-js (aucune nouvelle tentative en mémoire)
 
     // Requête « thenable » comme celles de postgrest-js : await supabase.from(…)…
+    // et, comme une promesse, then() renvoie une promesse du résultat du rappel.
     // eslint-disable-next-line unicorn/no-thenable
     then (resolve, reject) {
+      let resultat
       try {
-        resolve(this.executer())
+        resultat = this.executer()
       } catch (erreur) {
-        reject(erreur)
+        return reject ? Promise.resolve(reject(erreur)) : Promise.reject(erreur)
       }
+      return Promise.resolve(resolve ? resolve(resultat) : resultat)
     }
 
     correspondances () {
@@ -200,12 +286,22 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
       return { data: lignes.map((l) => ({ ...l })), error: null, count }
     }
 
+    // Unicité simple (« colonne ») ou composée (« a,b ») ; NULL n'entre jamais en conflit.
     verifierUnicite (ligne, ignorer) {
-      for (const colonne of contraintesUniques[this.nomTable] || []) {
-        const doublon = table(this.nomTable).find((autre) => autre !== ignorer && ligne[colonne] != null && egal(autre[colonne], ligne[colonne]))
-        if (doublon) return { code: '23505', message: `duplicate key value violates unique constraint (${colonne})=(${ligne[colonne]})` }
+      for (const contrainte of contraintesUniques[this.nomTable] || []) {
+        const colonnes = contrainte.split(',').map((c) => c.trim())
+        if (colonnes.some((c) => ligne[c] == null)) continue
+        const doublon = table(this.nomTable).find((autre) => autre !== ignorer && colonnes.every((c) => egal(autre[c], ligne[c])))
+        if (doublon) return { code: '23505', message: `duplicate key value violates unique constraint (${contrainte})=(${colonnes.map((c) => ligne[c]).join(',')})` }
       }
       return null
+    }
+
+    // Comparaison d'une colonne uuid à un texte qui n'en est pas un : erreur PostgreSQL.
+    verifierFiltres () {
+      const uuids = (regles[this.nomTable] || {}).uuids || []
+      const fautive = this.valeursFiltrees.find(([c, v]) => uuids.includes(c) && v !== null && v !== undefined && !REGEX_UUID.test(String(v)))
+      return fautive ? { code: '22P02', message: `invalid input syntax for type uuid: "${fautive[1]}"` } : null
     }
 
     // Erreur PostgREST pour une colonne inconnue du schéma déclaré (si déclaré).
@@ -241,13 +337,13 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
     executer () {
       if (journaliser) journal.push({ table: this.nomTable, operation: this.operation })
       const forcee = erreursForcees.get(this.nomTable)
-      const erreurSchema = !forcee && this.verifierColonnes()
+      const erreurSchema = !forcee && (this.verifierColonnes() || this.verifierFiltres())
       if (erreurSchema) return { data: null, error: erreurSchema, count: null }
       if (forcee && (!forcee.operations || forcee.operations.includes(this.operation))) {
         return { data: null, error: { ...forcee.erreur }, count: null }
       }
 
-      const cle = CLES_PRIMAIRES[this.nomTable] || 'id'
+      const cle = clesPrimaires[this.nomTable] || 'id'
 
       if (this.operation === 'select') {
         const connues = schemas[this.nomTable]
@@ -271,15 +367,18 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
             const colonnes = (this.optionsUpsert.onConflict || cle).split(',').map((c) => c.trim())
             const existante = table(this.nomTable).find((l) => colonnes.every((c) => egal(l[c], ligne[c])))
             if (existante) {
+              const erreurValeurs = verifierValeurs(this.nomTable, ligne, false)
+              if (erreurValeurs) return { data: null, error: erreurValeurs, count: null }
               Object.assign(existante, ligne)
               resultats.push(existante)
               continue
             }
           }
+          appliquerDefauts(this.nomTable, ligne)
           if (ligne[cle] === undefined) ligne[cle] = crypto.randomUUID()
           const avecDate = !schemas[this.nomTable] || schemas[this.nomTable].includes('created_at')
           if (avecDate && ligne.created_at === undefined) ligne.created_at = new Date().toISOString()
-          const erreur = this.verifierUnicite(ligne)
+          const erreur = verifierValeurs(this.nomTable, ligne, true) || this.verifierUnicite(ligne)
           if (erreur) return { data: null, error: erreur, count: null }
           table(this.nomTable).push(ligne)
           resultats.push(ligne)
@@ -290,6 +389,8 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
       if (this.operation === 'update') {
         const lignes = this.correspondances()
         const patch = Object.fromEntries(Object.entries(this.valeurs).map(([k, v]) => [k, vers(v)]))
+        const erreurValeurs = verifierValeurs(this.nomTable, patch, false)
+        if (erreurValeurs) return { data: null, error: erreurValeurs, count: null }
         for (const ligne of lignes) {
           const erreur = this.verifierUnicite({ ...ligne, ...patch }, ligne)
           if (erreur) return { data: null, error: erreur, count: null }
@@ -321,9 +422,10 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
       for (const nom of Object.keys(tables)) delete tables[nom]
       for (const [nom, lignes] of Object.entries(structuredClone(nouvellesTables))) {
         if (valeursParDefaut) {
-          const cle = CLES_PRIMAIRES[nom] || 'id'
+          const cle = clesPrimaires[nom] || 'id'
           const avecDate = !schemas[nom] || schemas[nom].includes('created_at')
           for (const ligne of lignes) {
+            appliquerDefauts(nom, ligne)
             if (ligne[cle] === undefined) ligne[cle] = crypto.randomUUID()
             if (avecDate && ligne.created_at === undefined) ligne.created_at = new Date().toISOString()
           }

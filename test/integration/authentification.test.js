@@ -12,7 +12,14 @@ const REGLE_AUTRE = 'c0000000-0000-4000-8000-000000000003'
 const { faux, requerir } = preparer({
   env: { TRUST_PROXY: 'true', LIMITE_ECHECS_CONNEXION_IP_15MIN: '8' },
   tables: {
-    country: [{ country_iso: 'CM', name_fr: 'Cameroun', data_region: 'af-south-1', did_enabled: true }],
+    country: [
+      { country_iso: 'CM', name_fr: 'Cameroun', data_region: 'af-south-1', did_enabled: true },
+      { country_iso: 'FR', name_fr: 'France', data_region: 'eu-west-1', did_enabled: true }
+    ],
+    subscription_plan: [
+      { plan_id: 'd1000000-0000-4000-8000-000000000001', name: 'Smart Roam Free', price_xaf: 0, billing_type: 'FREE', max_virtual_numbers: 1, includes_esim: false, is_active: true },
+      { plan_id: 'd1000000-0000-4000-8000-000000000002', name: 'Ancien forfait', price_xaf: 1000, billing_type: 'MONTHLY', max_virtual_numbers: 1, includes_esim: false, is_active: false }
+    ],
     users: [
       { user_id: ADMIN_ID, phone_number: '+33600000001', country_of_residence: 'FR', kyc_status: 'VERIFIED' },
       { user_id: AUTRE, phone_number: '+33600000002', country_of_residence: 'FR', kyc_status: 'PENDING' }
@@ -132,10 +139,12 @@ describe('connexion et cycle de vie des jetons', () => {
 
   test('appareil enregistré à la connexion : nouveau, puis connu (règle anti-fraude DEVICE)', async () => {
     nouvelleIP()
-    const appel = () => app.appel('POST', '/api/auth/login', depuis({ corps: { phoneNumber: TELEPHONE, pin: '4821', deviceId: 'pixel-neuf' } }))
+    const appel = () => app.appel('POST', '/api/auth/login', depuis({ corps: { phoneNumber: TELEPHONE, pin: '4821', deviceId: 'pixel-neuf', platform: 'android' } }))
     assert.equal(verifierToken((await appel()).json.tokens.access_token).appareilConnu, false)
     assert.equal(verifierToken((await appel()).json.tokens.access_token).appareilConnu, true)
-    assert.ok(faux.tables.device.some((ligne) => ligne.user_id === moi && ligne.device_id === 'pixel-neuf'))
+    // Identifiant de l'application : empreinte de l'appareil ; une seule ligne, plateforme conservée.
+    const appareils = faux.tables.device.filter((ligne) => ligne.user_id === moi && ligne.device_fingerprint === 'pixel-neuf')
+    assert.deepEqual(appareils.map((ligne) => ligne.platform), ['ANDROID'])
   })
 
   test('verrou progressif partagé entre vérification du PIN et connexion ; déverrouillage administrateur', async () => {
@@ -240,16 +249,29 @@ describe('inscription complète (informations du client et PIN en une fois)', ()
   test('compte enregistré complet : reconnexion avec le seul numéro et le PIN', async () => {
     nouvelleIP()
     const inscription = await app.appel('POST', '/api/users/register', depuis({
-      corps: { phoneNumber: '+237 699 111 333', countryResidence: 'CM', displayName: '  Ndèye   N’Diaye ', residenceStatus: 'non_resident', pin: '5826' }
+      corps: {
+        phoneNumber: '+237 699 111 333',
+        countryResidence: 'CM',
+        displayName: '  Ndèye   N’Diaye ',
+        residenceStatus: 'student_abroad',
+        currentResidenceCountry: 'fr',
+        orangeMoneyAccountId: '+237 699 111 333',
+        planId: 'd1000000-0000-4000-8000-000000000001',
+        pin: '5826'
+      }
     }))
     assert.equal(inscription.statut, 201)
     const { user } = inscription.json
     assert.deepEqual(
-      [user.display_name, user.residence_status, user.home_orange_affiliate, user.kyc_status, user.role],
-      ['Ndèye N’Diaye', 'NON_RESIDENT', 'Orange Cameroun', 'PENDING', 'USER']
+      [user.display_name, user.residence_status, user.current_residence_country, user.orange_money_account_id, user.plan_id],
+      ['Ndèye N’Diaye', 'STUDENT_ABROAD', 'FR', '+237699111333', 'd1000000-0000-4000-8000-000000000001']
     )
+    assert.deepEqual([user.home_orange_affiliate, user.kyc_status, user.role], ['Orange Cameroun', 'PENDING', 'USER'])
     const ligne = faux.tables.users.find((u) => u.user_id === user.user_id)
     assert.equal(ligne.user_origin_type, 'ORANGE_NATIVE')
+    // Profil de fraude créé et relié au compte.
+    const profil = faux.tables.fraud_profile.find((p) => p.user_id === user.user_id)
+    assert.equal(ligne.behavior_profile_id, profil.profile_id)
     assert.match(ligne.pin_hash, /^scrypt\$/)
     assert.doesNotMatch(ligne.pin_hash, /5826/)
     assert.ok(faux.tables.audit_log.some((entree) => entree.user_id === user.user_id && entree.action === 'COMPTE_CREE'))
@@ -268,13 +290,32 @@ describe('inscription complète (informations du client et PIN en une fois)', ()
       [{ pin: '12a4' }, 'pin'],
       [{ displayName: 'Awa 2' }, 'displayName'],
       [{ displayName: 'A' }, 'displayName'],
-      [{ residenceStatus: 'TOURISTE' }, 'residenceStatus']
+      [{ residenceStatus: 'TOURISTE' }, 'residenceStatus'],
+      [{ residenceStatus: 'NON_RESIDENT' }, 'residenceStatus'],
+      [{ residenceStatus: 'EXPAT_PERMANENT', currentResidenceCountry: 'ZZ' }, 'currentResidenceCountry'],
+      [{ orangeMoneyAccountId: 'abc' }, 'orangeMoneyAccountId'],
+      [{ planId: 'd1000000-0000-4000-8000-000000000099' }, 'planId'],
+      [{ planId: 'd1000000-0000-4000-8000-000000000002' }, 'planId'] // forfait plus proposé
     ]
     for (const [champs, champ] of cas) {
       const reponse = await app.appel('POST', '/api/users/register', depuis({ corps: { phoneNumber: '+237699111444', countryResidence: 'CM', ...champs } }))
       assert.deepEqual([reponse.statut, reponse.json.champ], [400, champ], JSON.stringify(champs))
     }
     assert.equal(faux.tables.users.length, avant)
+  })
+
+  test('résident : le pays de vie actuel est le pays de résidence', async () => {
+    nouvelleIP()
+    const inscription = await app.appel('POST', '/api/users/register', depuis({
+      corps: { phoneNumber: '+237699111666', countryResidence: 'CM', residenceStatus: 'RESIDENT', currentResidenceCountry: 'FR', pin: '5826' }
+    }))
+    assert.deepEqual([inscription.statut, inscription.json.user.current_residence_country], [201, 'CM'])
+  })
+
+  test('forfaits proposés : actifs seulement, du moins cher au plus cher', async () => {
+    const { statut, json } = await app.appel('GET', '/api/forfaits')
+    assert.equal(statut, 200)
+    assert.deepEqual(json.forfaits.map((f) => [f.nom, f.prix, f.facturation]), [['Smart Roam Free', 0, 'FREE']])
   })
 
   test('développement : le code SMS est signalé comme écrit dans le journal du serveur', async () => {

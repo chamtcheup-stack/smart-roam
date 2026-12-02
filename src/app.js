@@ -31,7 +31,8 @@ const MONTAGES = Object.freeze([
   ['/api/security', './routes/security'],
   ['/api/currency', './routes/currency'],
   ['/api/declarations', './routes/declarations'],
-  ['/api/pays', './routes/pays']
+  ['/api/pays', './routes/pays'],
+  ['/api/forfaits', './routes/forfaits']
 ])
 const ALIAS = Object.freeze([['/api/geolocation', './routes/geolocalisation']]) // alias documenté dans le contrôleur
 // Mode démo uniquement (DEMO_MODE=true) : simulateurs et données fictives.

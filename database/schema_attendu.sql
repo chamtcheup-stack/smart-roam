@@ -9,6 +9,9 @@
 -- Légende : [optionnel] = le backend fonctionne sans (repli documenté).
 -- Le backend doit utiliser la clé secrète (sb_secret_… / service_role), RLS activée.
 -- Base existante : voir plutôt database/migrations/001_alignement_supabase.sql.
+-- La base de production a une structure plus riche (forfaits, abonnements,
+-- déclarations de résidence, coffres locaux…) et des valeurs imposées :
+-- sa photographie database/schema_reel.json fait référence pour les tests.
 -- ════════════════════════════════════════════════════════════════════
 
 -- ── Référentiels ────────────────────────────────────────────────────
@@ -27,9 +30,12 @@ create table if not exists users (
   country_of_residence    char(2) references country (country_iso),
   kyc_status              text not null default 'PENDING',   -- PENDING | VERIFIED | REJECTED
   kyc_verified_at         timestamptz,
-  plan_id                 uuid,                   -- [optionnel]
+  plan_id                 uuid,                   -- [optionnel] forfait choisi à l'inscription (subscription_plan)
   data_region             text,
-  residence_status        text,                   -- [optionnel] RESIDENT | NON_RESIDENT, déclaré à l'inscription
+  residence_status        text,                   -- [optionnel] RESIDENT | EXPAT_PERMANENT | STUDENT_ABROAD | DIGITAL_NOMAD
+  current_residence_country char(2),              -- [optionnel] pays de vie actuel (hors résidents)
+  orange_money_account_id text,                   -- [optionnel] compte Orange Money déclaré à l'inscription
+  behavior_profile_id     uuid,                   -- [optionnel] profil de fraude du compte (fraud_profile)
   global_identity_status  text,                   -- [optionnel]
   user_origin_type        text,                   -- [optionnel]
   pin_hash                text,                   -- scrypt$v=1$N=…$poivre=…$sel$hash (algo 11), choisi à l'inscription
@@ -56,10 +62,25 @@ create table if not exists session (
 
 -- [optionnel] appareils connus : sans elle, la règle anti-fraude DEVICE est ignorée (algo 07)
 create table if not exists device (
-  device_id     text not null,
-  user_id       uuid not null references users (user_id),
-  last_seen_at  timestamptz not null default now(),
-  primary key (user_id, device_id)
+  device_id           uuid primary key default gen_random_uuid(),
+  user_id             uuid references users (user_id),
+  device_fingerprint  varchar,                    -- identifiant envoyé par l'application
+  platform            text check (platform in ('IOS', 'ANDROID')),  -- [optionnel]
+  last_seen_at        timestamptz default now(),
+  created_at          timestamptz default now()
+);
+
+-- [optionnel] forfaits proposés à l'inscription (GET /api/forfaits, users.plan_id)
+create table if not exists subscription_plan (
+  plan_id              uuid primary key default gen_random_uuid(),
+  name                 varchar not null,
+  price_xaf            integer default 0,
+  billing_type         text default 'FREE' check (billing_type in ('FREE', 'MONTHLY', 'PER_TRIP')),
+  max_virtual_numbers  smallint default 1,
+  includes_esim        boolean default false,
+  includes_cda         boolean default false,
+  includes_mhnv        boolean default false,
+  is_active            boolean default true
 );
 
 -- ── Numéros virtuels ────────────────────────────────────────────────
@@ -120,13 +141,15 @@ create table if not exists trip_declaration (
 );
 
 create table if not exists travel_history (
-  history_id            uuid primary key default gen_random_uuid(),
+  travel_id             uuid primary key default gen_random_uuid(),
   user_id               uuid not null references users (user_id),
   country_iso           char(2) not null,
   declared_destination  char(2),
   declaration_time      timestamptz,
   arrival_detected_at   timestamptz,              -- renseigné à l'arrivée (algo 01)
-  detection_method      text,                     -- MANUAL | AUTO
+  detection_method      text,                     -- CELL_ID | MCC_MNC | WIFI | IP | MANUAL
+  confidence_score      smallint,                 -- [optionnel] score de confiance de l'arrivée
+  number_activated      uuid,                     -- [optionnel] numéro activé à l'arrivée
   created_at            timestamptz not null default now()
 );
 

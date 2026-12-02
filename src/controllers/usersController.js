@@ -17,6 +17,11 @@ const {
 } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
 const { filialeOrange } = require('../utils/filialeOrange')
+const { lireForfait, ouvrirAbonnement } = require('../utils/forfaits')
+// Statuts de résidence admis par la base (users.residence_status) : le client
+// vit dans son pays de résidence (RESIDENT), ou ailleurs comme expatrié,
+// étudiant ou nomade numérique (current_residence_country : pays de vie actuel).
+const { STATUTS_RESIDENCE, declarerResidence } = require('../utils/residence')
 const { verrouCompte, cleCompte } = require('../utils/verrouCompte')
 const { estPrivilegie } = require('../middlewares/auth')
 const { genererTokens, determinerRole, revoquerTousTokens } = require('../algorithms/algo10_zeroTrustJWT')
@@ -25,9 +30,6 @@ const { resoudreRegionCloud } = require('../algorithms/algo14_cloisonnementSouve
 const { synchroniserProfilMiroir } = require('../algorithms/algo18_synchronisationMiroir')
 
 const STATUTS_KYC = ['PENDING', 'VERIFIED', 'REJECTED']
-// RESIDENT : le client vit dans son pays de résidence ; NON_RESIDENT : il y
-// séjourne temporairement (études, mission…).
-const STATUTS_RESIDENCE = ['RESIDENT', 'NON_RESIDENT']
 
 // Nom affiché : lettres de tout alphabet, espaces, apostrophes (droite ou
 // typographique, saisie par défaut sur iPhone), points et tirets.
@@ -46,9 +48,14 @@ const validerNomAffiche = (valeur, { optionnel = false } = {}) => {
 // Liste blanche des champs exposés (jamais pin_hash, pin_salt, mfa_secret…).
 const CHAMPS_PROFIL = [
   'user_id', 'phone_number', 'country_of_residence', 'kyc_status', 'kyc_verified_at',
-  'plan_id', 'data_region', 'residence_status', 'global_identity_status', 'user_origin_type',
-  'display_name', 'avatar_url', 'home_orange_affiliate', 'created_at'
+  'plan_id', 'data_region', 'residence_status', 'current_residence_country', 'global_identity_status',
+  'user_origin_type', 'display_name', 'avatar_url', 'home_orange_affiliate', 'orange_money_account_id', 'created_at'
 ]
+
+const lirePays = async (code) => donnees(
+  await supabase.from('country').select('*').eq('country_iso', code).maybeSingle(),
+  'lecture du pays'
+)
 
 const profilPublic = (utilisateur) =>
   Object.fromEntries(CHAMPS_PROFIL.filter((champ) => champ in utilisateur).map((champ) => [champ, utilisateur[champ]]))
@@ -73,14 +80,19 @@ const inscrireUtilisateur = async (req, res) => {
   const telephone = v.telephone(req.body.phoneNumber, 'phoneNumber')
   const paysResidence = v.paysISO(req.body.countryResidence, 'countryResidence')
   const planId = v.identifiant(req.body.planId, 'planId', { optionnel: true }) || null
-  // Informations déclarées par le client.
+  // Informations déclarées par le client (colonnes de la table users).
   const nomAffiche = validerNomAffiche(req.body.displayName, { optionnel: true })
   const statutResidence = v.enumeration(req.body.residenceStatus, 'residenceStatus', {
     optionnel: true,
     defaut: 'RESIDENT',
     valeurs: STATUTS_RESIDENCE,
-    message: 'Statut de résidence invalide (RESIDENT ou NON_RESIDENT)'
+    message: `Statut de résidence invalide (${STATUTS_RESIDENCE.join(', ')})`
   })
+  // Pays de vie actuel : celui de résidence pour un résident ; sinon déclaré,
+  // ou inconnu (pays hors référentiel, nomade sans pays fixe).
+  const paysVieDeclare = v.paysISO(req.body.currentResidenceCountry, 'currentResidenceCountry', { optionnel: true }) || null
+  const paysVie = statutResidence === 'RESIDENT' ? paysResidence : paysVieDeclare
+  const compteOrangeMoney = v.telephone(req.body.orangeMoneyAccountId, 'orangeMoneyAccountId', { optionnel: true }) || null
   const pin = v.pin(req.body.pin, 'pin', { optionnel: true }) || null
   if (pin && estPINTrivial(pin)) {
     throw requeteInvalide('PIN trop simple : évitez les chiffres identiques et les suites (ex. 0000, 1234)', { champ: 'pin' })
@@ -101,11 +113,13 @@ const inscrireUtilisateur = async (req, res) => {
   )
   if (existants && existants.length > 0) throw conflit('Ce numéro de téléphone est déjà enregistré')
 
-  const pays = donnees(
-    await supabase.from('country').select('*').eq('country_iso', paysResidence).maybeSingle(),
-    'lecture du pays de résidence'
-  )
+  const pays = await lirePays(paysResidence)
   if (!pays) throw requeteInvalide(`Pays introuvable : ${paysResidence}`, { champ: 'countryResidence' })
+  if (paysVie && paysVie !== paysResidence && !(await lirePays(paysVie))) {
+    throw requeteInvalide(`Pays introuvable : ${paysVie}`, { champ: 'currentResidenceCountry' })
+  }
+  const forfait = planId ? await lireForfait(planId) : null
+  if (planId && !forfait) throw requeteInvalide('Forfait inconnu ou plus proposé', { champ: 'planId' })
 
   // Code consommé seulement une fois les autres contrôles passés : une saisie
   // à corriger (nom, PIN…) ne fait pas perdre le code reçu.
@@ -126,10 +140,15 @@ const inscrireUtilisateur = async (req, res) => {
     residence_status: statutResidence,
     global_identity_status: 'PENDING_SYNC',
     user_origin_type: 'ORANGE_NATIVE',
+    ...(paysVie ? { current_residence_country: paysVie } : {}),
+    ...(compteOrangeMoney ? { orange_money_account_id: compteOrangeMoney } : {}),
     ...(nomAffiche ? { display_name: nomAffiche } : {}),
     ...(filiale ? { home_orange_affiliate: filiale } : {}),
     ...(empreintePin ? { pin_hash: empreintePin.hash, pin_salt: empreintePin.sel } : {})
-  }, ['plan_id', 'residence_status', 'global_identity_status', 'user_origin_type', 'display_name', 'home_orange_affiliate'])
+  }, [
+    'plan_id', 'residence_status', 'global_identity_status', 'user_origin_type', 'current_residence_country',
+    'orange_money_account_id', 'display_name', 'home_orange_affiliate'
+  ])
 
   if (error) {
     // Deux inscriptions simultanées du même numéro : la contrainte d'unicité tranche.
@@ -138,8 +157,10 @@ const inscrireUtilisateur = async (req, res) => {
   }
 
   // Profil de fraude initial (algo 07) : son absence désactiverait la détection.
-  await executerSansEchec(
-    supabase.from('fraud_profile').insert([{
+  // Il est relié au compte (users.behavior_profile_id) quand la base le prévoit.
+  let profilFraude
+  try {
+    profilFraude = await supabase.from('fraud_profile').insert([{
       user_id: user.user_id,
       avg_transaction_amount: 0,
       avg_daily_transactions: 0,
@@ -148,9 +169,29 @@ const inscrireUtilisateur = async (req, res) => {
       anomaly_score: 0,
       total_alerts: 0,
       model_version: '1.0'
-    }]),
-    'création du profil de fraude'
-  )
+    }]).select('profile_id').single()
+  } catch (erreur) {
+    profilFraude = { error: erreur }
+  }
+  if (profilFraude.error) {
+    logger.warn('Opération secondaire échouée : création du profil de fraude', { code: profilFraude.error.code, message: profilFraude.error.message })
+  } else if (profilFraude.data && profilFraude.data.profile_id) {
+    await executerSansEchec(
+      supabase.from('users').update({ behavior_profile_id: profilFraude.data.profile_id }).eq('user_id', user.user_id),
+      'liaison du profil de fraude'
+    )
+  }
+
+  // Abonnement au forfait choisi (table subscription) et, pour un client qui
+  // vit hors de son pays de résidence, déclaration de résidence
+  // (residence_declaration). Secondaires : le compte reste créé sans eux.
+  if (forfait) {
+    await ouvrirAbonnement(user.user_id, forfait).catch((erreur) => logger.warn('Ouverture de l\'abonnement impossible', erreur))
+  }
+  if (statutResidence !== 'RESIDENT' && paysVie) {
+    await declarerResidence(user.user_id, { origine: paysResidence, destination: paysVie, statut: statutResidence })
+      .catch((erreur) => logger.warn('Déclaration de résidence impossible', erreur))
+  }
 
   void auditerRequete(req, { userId: user.user_id, entite: 'USER', action: 'COMPTE_CREE' })
 
@@ -332,6 +373,8 @@ const supprimerUtilisateur = async (req, res) => {
 }
 
 module.exports = {
+  lirePays,
+  chargerUtilisateurActif,
   inscrireUtilisateur,
   getUtilisateur,
   rechercherUtilisateur,

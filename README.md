@@ -15,7 +15,7 @@ npm install
 cp .env.example .env        # puis renseigner SUPABASE_URL, SUPABASE_KEY, JWT_SECRET…
 npm run dev                 # rechargement automatique (node --watch)
 npm start                   # production
-npm test                    # 223 tests, sans réseau ni base réelle
+npm test                    # 237 tests, sans réseau ni base réelle
 npm run verifier:schema     # compare votre base Supabase au schéma attendu (lecture seule)
 npm run demo                # démonstration commentée (données fictives, aucune base)
 npm run demo:serveur        # API de démonstration pour l'application mobile
@@ -141,7 +141,10 @@ test/                      tests unitaires et d'intégration (node:test, Supabas
 ## Authentification et autorisations
 
 1. **Code SMS** `POST /api/auth/otp` `{ phoneNumber, motif: "INSCRIPTION" }`. Ce code prouve que l'utilisateur possède le numéro. Il comporte 6 chiffres, reste valable 5 minutes et accepte 5 essais au plus. Un même numéro reçoit au plus 1 code par minute et 5 par heure.
-2. **Inscription** `POST /api/users/register` `{ phoneNumber, countryResidence, otpCode, displayName, residenceStatus, pin }` : le compte est enregistré complet en une fois et des jetons de session sont renvoyés. La filiale Orange d'origine est déduite de l'indicatif du numéro. Ensuite, le numéro et le PIN suffisent pour se reconnecter. Les informations sont vérifiées avant que le code SMS ne soit consommé : une saisie à corriger ne le fait pas perdre.
+2. **Inscription** `POST /api/users/register` : le compte est enregistré complet en une fois et des jetons de session sont renvoyés. Ensuite, le numéro et le PIN suffisent pour se reconnecter.
+   - Champs : `phoneNumber`, `countryResidence`, `otpCode`, `displayName`, `residenceStatus` (`RESIDENT`, `EXPAT_PERMANENT`, `STUDENT_ABROAD`, `DIGITAL_NOMAD`), `currentResidenceCountry` (pays de vie actuel), `orangeMoneyAccountId`, `planId` (forfait actif de `/api/forfaits`) et `pin`.
+   - La filiale Orange d'origine est déduite de l'indicatif du numéro ; le profil de fraude est créé et relié au compte (`behavior_profile_id`).
+   - Les informations sont vérifiées avant que le code SMS ne soit consommé : une saisie à corriger ne le fait pas perdre.
 3. **Premier PIN** `POST /api/security/pin/create` (avec ces jetons), seulement si `pin` n'a pas été fourni à l'inscription.
 4. **Connexion** `POST /api/auth/login` `{ phoneNumber, pin, deviceId? }` → `access_token` (15 min) + `refresh_token` (7 jours). La réponse indique aussi le `role` et le `display_name`.
 5. Appels : en-tête `Authorization: Bearer <access_token>`.
@@ -179,7 +182,8 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 | Méthode | Chemin | Accès | Description |
 |---|---|---|---|
 | GET | `/api/health`, `/api/ready` | 🌐 | Supervision (processus / base) |
-| GET | `/api/pays` | 🌐 | Pays référencés (résidence, destinations avec numéro disponible) |
+| GET | `/api/pays` | 🌐 | Pays référencés (résidence, destinations avec numéro disponible, monnaie, eSIM) |
+| GET | `/api/forfaits` | 🌐 | Forfaits proposés à l'inscription (table `subscription_plan`, actifs, du moins cher au plus cher) |
 | POST | `/api/auth/otp` | 🌐 | Code de vérification par SMS (inscription, PIN oublié) |
 | POST | `/api/auth/login`, `/api/auth/refresh` | 🌐 | Connexion, renouvellement des jetons |
 | POST | `/api/auth/pin-oublie` | 🌐 | Nouveau PIN après code SMS |
@@ -261,7 +265,20 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 
 ## Base de données
 
-Le schéma attendu est décrit dans [`database/schema_attendu.sql`](database/schema_attendu.sql), **déduit du code**.
+**Référence : la base Supabase réelle.** Sa structure est photographiée dans [`database/schema_reel.json`](database/schema_reel.json) : colonnes, types, valeurs autorisées (contraintes CHECK), champs obligatoires, unicités et valeurs par défaut, sans aucune donnée. La base du mode démo et les tests appliquent exactement ces règles : une écriture que la vraie base refuserait échoue aussi en démo et dans `npm test`. Après une modification du schéma dans Supabase, regénérez la photographie avec [`database/instantane_schema.sql`](database/instantane_schema.sql) (lecture seule).
+
+Valeurs imposées par la base que le serveur respecte notamment :
+
+- statut de résidence : `RESIDENT`, `EXPAT_PERMANENT`, `STUDENT_ABROAD` ou `DIGITAL_NOMAD` ;
+- méthode de détection d'une arrivée : le signal décisif (`MCC_MNC`, `CELL_ID`, `WIFI`, `IP`), ou `MANUAL` ;
+- type d'alerte de fraude : `AMOUNT`, `FREQUENCY`, `LOCATION` ou `DEVICE`. Une alerte du score statistique prend le type de l'écart dominant, avec `triggered_by.origine = STATISTIQUE` ;
+- source d'un taux de change : `BCE`, `BEAC` ou `XE`. La parité fixe du franc CFA est enregistrée `BEAC` ;
+- acteur de l'audit : `USER`, `SYSTEM`, `ADMIN` ou `FRAUD_ENGINE`. Une clé de service devient `SYSTEM` et un visiteur non connecté `USER`, avec le rôle d'origine dans `details.acteur` ;
+- appareil : l'identifiant envoyé par l'application va dans `device.device_fingerprint`, `device_id` étant l'uuid généré par la base.
+
+Améliorations à exécuter vous-même : [`database/migrations/002_ameliorations_base.sql`](database/migrations/002_ameliorations_base.sql). Ce script corrige le nom « Côte d Ivoire », supprime deux index en double, ajoute les index des lectures du serveur et date automatiquement les modifications (`updated_at`).
+
+Le schéma minimal attendu pour une base neuve reste décrit dans [`database/schema_attendu.sql`](database/schema_attendu.sql), **déduit du code**.
 
 **Avant la mise en production, lancez `npm run verifier:schema`.** La commande compare votre base à ce que le code attend.
 Elle est en lecture seule (`SELECT … LIMIT 0`, aucune donnée lue) et vérifie aussi que la clé utilisée est bien une clé serveur.

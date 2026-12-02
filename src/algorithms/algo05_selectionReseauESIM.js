@@ -122,6 +122,17 @@ const verifierZoneRoamingGratuit = async (paysOrigine, paysDestination) => {
   return zone(paysOrigine) === 'EU_FREE' && zone(paysDestination) === 'EU_FREE'
 }
 
+// eSIM proposée dans ce pays (country.esim_enabled) ; colonne absente ou pays
+// inconnu : disponible (comportement antérieur).
+const verifierEsimDisponible = async (paysISO) => {
+  const { data, error } = await supabase.from('country').select('esim_enabled').eq('country_iso', paysISO).maybeSingle()
+  if (error) {
+    if (estColonneAbsente(error)) return true
+    throw new ErreurBase('lecture de la disponibilité eSIM', error)
+  }
+  return !data || data.esim_enabled !== false
+}
+
 const recupererPartenairesActifs = async (paysISO) => {
   const { data, error } = await supabase
     .from('mvno_partner')
@@ -202,6 +213,9 @@ const provisionnerOTA = async (partenaire, iccid, userId, fournisseur = appelerS
 // L'ICCID provisionné est enregistré tel quel ; en cas de collision (aléa
 // sur 10^11 valeurs), un nouvel ICCID est tiré.
 const enregistrerESIM = async ({ userId, numberId, partenaire, paysISO, plan, iccid: iccidProvisionne }) => {
+  const activeLe = new Date().toISOString()
+  // Échéance du forfait enregistrée (esim_profile.expires_at) : la base la connaît.
+  const expireLe = calculerExpirationForfait({ plan_type: plan, activated_at: activeLe })
   for (let essai = 1; essai <= MAX_ESSAIS_ICCID; essai++) {
     const iccid = essai === 1 && iccidProvisionne ? iccidProvisionne : genererICCID(paysISO)
     const { data, error } = await insererAvecColonnesOptionnelles(supabase, 'esim_profile', {
@@ -214,8 +228,9 @@ const enregistrerESIM = async ({ userId, numberId, partenaire, paysISO, plan, ic
       data_quota_mb: QUOTA_DATA_MO[plan] || QUOTA_DATA_MO[PLAN_DEFAUT],
       data_used_mb: 0,
       status: 'ACTIVE',
-      activated_at: new Date().toISOString()
-    }, ['provider_id', 'activated_at'])
+      activated_at: activeLe,
+      ...(expireLe ? { expires_at: expireLe } : {})
+    }, ['provider_id', 'activated_at', 'expires_at'])
     if (!error) return data
     if (!estViolationUnicite(error)) throw new ErreurBase('enregistrement de l\'eSIM', error)
     logger.warn('Collision d\'ICCID : nouvel essai', { essai })
@@ -223,25 +238,14 @@ const enregistrerESIM = async ({ userId, numberId, partenaire, paysISO, plan, ic
   throw new ErreurBase('enregistrement de l\'eSIM', { message: 'ICCID unique introuvable' })
 }
 
-const enregistrerBYOE = async (userId, numberId, paysISO) => {
-  const { data, error } = await insererAvecColonnesOptionnelles(supabase, 'esim_profile', {
-    user_id: userId,
-    number_id: numberId,
-    country_iso: paysISO,
-    plan_type: 'BYOE',
-    status: 'ACTIVE',
-    activated_at: new Date().toISOString()
-  }, ['activated_at'])
-  if (error) throw new ErreurBase('enregistrement BYOE', error)
-  return data
-}
-
 // ── Traitement principal ────────────────────────────────────
+// Mode BYOE (eSIM personnelle) : rien à provisionner ni à enregistrer. Le
+// choix est porté par la déclaration de voyage (has_own_esim) ; esim_profile
+// exige un ICCID, inconnu pour une eSIM achetée ailleurs.
 const selectionReseauEsim = async ({ userId, numberId, paysISO, plan = PLAN_DEFAUT }, { fournisseur } = {}) => {
   if (await verifierBYOE(userId, numberId)) {
-    const esim = await enregistrerBYOE(userId, numberId, paysISO)
     logger.info('Mode BYOE : pas de provisioning', { userId, paysISO })
-    return { statut: 'BYOE', iccid: null, esim }
+    return { statut: 'BYOE', iccid: null, esim: null }
   }
 
   const paysOrigine = await recupererPaysOrigine(userId)
@@ -249,6 +253,8 @@ const selectionReseauEsim = async ({ userId, numberId, paysISO, plan = PLAN_DEFA
     logger.info('Roaming UE gratuit : aucune eSIM locale nécessaire', { paysOrigine, paysISO })
     return { statut: 'ROAMING_GRATUIT', iccid: null }
   }
+
+  if (!(await verifierEsimDisponible(paysISO))) return { statut: 'ESIM_INDISPONIBLE', iccid: null }
 
   const partenaires = classerPartenaires(await recupererPartenairesActifs(paysISO))
   if (partenaires.length === 0) {

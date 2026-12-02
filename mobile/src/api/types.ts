@@ -17,6 +17,7 @@ export type FicheClient = Schemas['FicheClient']
 
 // Référentiel
 export type Pays = Schemas['Pays']
+export type Forfait = Schemas['Forfait']
 export type Page = Schemas['Page']
 
 // Voyages, numéros, renvois, eSIM

@@ -152,8 +152,10 @@ describe('algo07 — détection de fraude', () => {
     assert.equal(faux.tables.virtual_number[0].status, 'SUSPENDED')
     assert.equal(faux.tables.fraud_alert.length, 1)
 
+    // Score statistique : type de l'écart dominant (la base n'admet pas d'autre type).
     const statistique = await a07.detectionFraudeIA(U, { montant: 35000, pays: 'FR' })
-    assert.deepEqual([statistique.statut, statistique.typeAnomalie], ['ALERTE', 'ML_DETECTION'])
+    assert.deepEqual([statistique.statut, statistique.typeAnomalie], ['ALERTE', 'AMOUNT'])
+    assert.equal(faux.tables.fraud_alert.at(-1).triggered_by.origine, 'STATISTIQUE')
 
     const localisation = await a07.detectionFraudeIA(U, { montant: 9000, pays: 'JP' })
     assert.equal(localisation.typeAnomalie, 'LOCATION')
@@ -227,14 +229,35 @@ describe('algo15 — attribution des numéros DID', () => {
     assert.equal(faux.tables.did_pool[0].reorder_status, 'REORDER_PENDING')
   })
 
-  test('franchissement de 90 % sans partenaire : pool signalé « commande à passer »', async () => {
+  test('franchissement de 90 % sans partenaire : aucune commande, intervention manuelle signalée', async () => {
     const partenaires = faux.tables.mvno_partner
     faux.tables.mvno_partner = []
-    faux.tables.did_pool[0].allocated_count = 89
+    Object.assign(faux.tables.did_pool[0], { allocated_count: 89, reorder_status: 'NONE' })
     await a15.attribuerNumeroDID('u91', 'FR')
     await a15.attendreReapprovisionnements()
-    assert.equal(faux.tables.did_pool[0].reorder_status, a15.STATUT_COMMANDE_REQUISE)
+    assert.equal(faux.tables.did_pool[0].reorder_status, 'NONE')
+    assert.equal((await a19.JITStockManager({ paysISO: 'FR' }))[0].action, 'AUCUN_PARTENAIRE')
     faux.tables.mvno_partner = partenaires
+  })
+
+  test('réglages propres au pool : seuil d\'alerte, quantité de commande, réservation', () => {
+    assert.equal(a19.seuilOccupation({ alert_threshold_pct: 75 }), 0.75)
+    assert.equal(a19.seuilOccupation({ alert_threshold_pct: null }), 0.9)
+    assert.equal(a19.quantiteMinimum({ reorder_quantity: 5000 }), 5000)
+    assert.equal(a19.calculerQuantiteCommande(0, a19.quantiteMinimum({ reorder_quantity: 5000 })), 5000)
+    assert.equal(a19.estPoolSmartRoam({ reserved_for: 'SMART_ROAM', is_exclusive: true }), true)
+    assert.equal(a19.estPoolSmartRoam({ reserved_for: 'AUTRE_SERVICE', is_exclusive: true }), false)
+    assert.equal(a19.estPoolSmartRoam({ reserved_for: 'AUTRE_SERVICE', is_exclusive: false }), true)
+  })
+
+  test('dernier numéro du pool : pool épuisé, puis de nouveau actif à la livraison', async () => {
+    const pool = faux.tables.did_pool[0]
+    Object.assign(pool, { allocated_count: pool.total_numbers - 1, status: 'ACTIVE', reorder_status: 'REORDER_PENDING' })
+    assert.ok(await a15.attribuerNumeroDID('u-dernier', 'FR'))
+    await a15.attendreReapprovisionnements()
+    assert.equal(pool.status, 'EXHAUSTED')
+    assert.equal(await a15.attribuerNumeroDID('u-suivant', 'FR'), null)
+    Object.assign(pool, { allocated_count: 89, status: 'ACTIVE', reorder_status: 'NONE' })
   })
 
   test('numéro existant en base → rang suivant ; pas d\'activation à la création', async () => {

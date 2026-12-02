@@ -101,21 +101,34 @@ const viderCachesTaux = () => {
   cacheBCE = { taux: null, date: null, expiration: 0 }
 }
 
+// ── Réglages du corridor (colonnes de currency_exchange_corridor) ──
+// Commission et plafonds propres à chaque corridor ; à défaut, valeurs générales.
+const reglesCorridor = (corridor = {}) => {
+  const commission = Number(corridor.commission_rate)
+  const minimum = Number(corridor.min_amount_xaf)
+  const maximum = Number(corridor.max_amount_xaf)
+  return {
+    tauxCommission: commission >= 0 && commission < 1 ? commission : TAUX_COMMISSION,
+    minimumXAF: minimum > 0 ? minimum : MONTANT_MIN_XAF,
+    maximumXAF: maximum > 0 ? maximum : MONTANT_MAX_XAF
+  }
+}
+
 // ── Calculs purs ────────────────────────────────────────────
-const calculerConversion = ({ montant, tauxChange, deviseCible }) => {
+const calculerConversion = ({ montant, tauxChange, deviseCible, tauxCommission = TAUX_COMMISSION }) => {
   const decimales = decimalesDevise(deviseCible)
   const montantBrut = arrondir(montant * tauxChange, decimales)
-  const commission = arrondir(montantBrut * TAUX_COMMISSION, decimales)
+  const commission = arrondir(montantBrut * tauxCommission, decimales)
   const montantNet = arrondir(montantBrut - commission, decimales)
   return { montantBrut, commission, montantNet }
 }
 
-const verifierMontant = (montantEnXAF) => {
-  if (montantEnXAF < MONTANT_MIN_XAF) {
-    throw requeteInvalide('Montant trop faible', { minimum: `${MONTANT_MIN_XAF} XAF`, montantEquivalentXAF: Math.round(montantEnXAF) })
+const verifierMontant = (montantEnXAF, { minimumXAF = MONTANT_MIN_XAF, maximumXAF = MONTANT_MAX_XAF } = {}) => {
+  if (montantEnXAF < minimumXAF) {
+    throw requeteInvalide('Montant trop faible', { minimum: `${minimumXAF} XAF`, montantEquivalentXAF: Math.round(montantEnXAF) })
   }
-  if (montantEnXAF > MONTANT_MAX_XAF) {
-    throw requeteInvalide('Montant trop élevé (plafond anti-blanchiment)', { maximum: `${MONTANT_MAX_XAF} XAF`, montantEquivalentXAF: Math.round(montantEnXAF) })
+  if (montantEnXAF > maximumXAF) {
+    throw requeteInvalide('Montant trop élevé (plafond anti-blanchiment)', { maximum: `${maximumXAF} XAF`, montantEquivalentXAF: Math.round(montantEnXAF) })
   }
 }
 
@@ -125,8 +138,10 @@ const detecterFluctuation = (dernierTaux, tauxActuel) => {
   return Math.abs(tauxActuel - precedent) / precedent > SEUIL_FLUCTUATION
 }
 
-// Disjoncté si TRIPPED depuis moins de 60 min ; au-delà, demi-ouvert (essai autorisé).
+// Disjoncté si TRIPPED depuis moins de 60 min ; au-delà, ou si la base
+// l'indique (HALF_OPEN, posé par l'exploitation), demi-ouvert : essai autorisé.
 const etatCircuitBreaker = (corridor, maintenant = Date.now()) => {
+  if (corridor.circuit_breaker_status === 'HALF_OPEN') return 'DEMI_OUVERT'
   if (corridor.circuit_breaker_status !== 'TRIPPED') return 'FERME'
   const disjoncteLe = Date.parse(corridor.circuit_breaker_tripped_at || '')
   if (Number.isFinite(disjoncteLe) && maintenant - disjoncteLe >= DUREE_DISJONCTION_MS) return 'DEMI_OUVERT'
@@ -191,7 +206,8 @@ const preparerConversion = async ({ deviseSource, deviseCible, montant }, option
   const versXAF = deviseSource === 'XAF' ? { taux: 1 } : await recupererTauxChange(deviseSource, 'XAF', options)
   if (!versXAF) throw indisponible('Contrôle du plafond impossible : taux de référence XAF indisponible')
   const montantEquivalentXAF = Math.round(montant * versXAF.taux)
-  verifierMontant(montantEquivalentXAF)
+  const regles = reglesCorridor(corridor)
+  verifierMontant(montantEquivalentXAF, regles)
 
   await mettreAJourCorridor(corridor, tauxResultat.taux, etat === 'DEMI_OUVERT')
 
@@ -202,14 +218,21 @@ const preparerConversion = async ({ deviseSource, deviseCible, montant }, option
     montantSource: montant,
     tauxChange: Number(tauxResultat.taux.toPrecision(8)),
     sourceTaux: tauxResultat.source,
-    tauxCommission: TAUX_COMMISSION,
+    tauxCommission: regles.tauxCommission,
     montantEquivalentXAF,
-    ...calculerConversion({ montant, tauxChange: tauxResultat.taux, deviseCible })
+    ...calculerConversion({ montant, tauxChange: tauxResultat.taux, deviseCible, tauxCommission: regles.tauxCommission })
   }
 }
 
+// Source du taux telle que la base l'admet (rate_source : BCE, BEAC ou XE).
+// Parité fixe du franc CFA (655,957 pour 1 €, la même pour XAF et XOF) :
+// BEAC, seule banque centrale du franc CFA connue de la base.
+const sourceTauxEnBase = (sourceTaux) => (sourceTaux === SOURCE_PARITE_FIXE ? 'BEAC' : SOURCE_BCE)
+
 // ── Traitement principal : exécution ────────────────────────
-const executerTransaction = async (userId, devis) => {
+// signalee : alerte du contrôle anti-fraude, conservée pour la lutte contre
+// le blanchiment (currency_transaction.aml_flagged).
+const executerTransaction = async (userId, devis, { signalee = false } = {}) => {
   const { data, error } = await insererAvecColonnesOptionnelles(supabase, 'currency_transaction', {
     user_id: userId,
     source_currency: devis.deviseSource,
@@ -219,10 +242,11 @@ const executerTransaction = async (userId, devis) => {
     commission_amount: devis.commission,
     net_amount: devis.montantNet,
     exchange_rate: devis.tauxChange,
-    rate_source: devis.sourceTaux,
+    rate_source: sourceTauxEnBase(devis.sourceTaux),
     rate_timestamp: new Date().toISOString(),
-    status: 'CONFIRMED'
-  }, ['rate_timestamp'])
+    status: 'CONFIRMED',
+    ...(signalee ? { aml_flagged: true } : {})
+  }, ['rate_timestamp', 'aml_flagged'])
   if (error) throw new ErreurBase('enregistrement de la transaction', error)
   logger.info('Transaction de change confirmée', { userId, transactionId: data.transaction_id })
   return data
@@ -239,6 +263,7 @@ module.exports = {
   recupererTauxChange,
   viderCachesTaux,
   calculerConversion,
+  reglesCorridor,
   verifierMontant,
   detecterFluctuation,
   etatCircuitBreaker,

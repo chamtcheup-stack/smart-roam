@@ -1,0 +1,403 @@
+{
+  "description": "Structure de la base Supabase réelle (schéma public), relevée en lecture seule, sans aucune donnée. Source de vérité des tests du serveur et de la base de démonstration. Regénération : database/instantane_schema.sql.",
+  "releve_le": "2026-12-02 (après la migration 002)",
+  "tables": {
+    "audit_log": {
+      "cle": "log_id",
+      "uniques": null,
+      "colonnes": {
+        "log_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "entity_type": { "type": "varchar", "nul": true, "defaut": null },
+        "entity_id": { "type": "uuid", "nul": true, "defaut": null },
+        "action": { "type": "varchar", "nul": true, "defaut": null },
+        "actor_type": { "type": "text", "nul": true, "defaut": null },
+        "ip_address": { "type": "inet", "nul": true, "defaut": null },
+        "device_id": { "type": "uuid", "nul": true, "defaut": null },
+        "data_region": { "type": "varchar", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "details": { "type": "jsonb", "nul": true, "defaut": null }
+      },
+      "valeurs": { "actor_type": ["USER", "SYSTEM", "ADMIN", "FRAUD_ENGINE"] }
+    },
+    "country": {
+      "cle": "country_iso",
+      "uniques": null,
+      "colonnes": {
+        "country_iso": { "type": "bpchar", "nul": false, "defaut": null },
+        "name_fr": { "type": "varchar", "nul": true, "defaut": null },
+        "data_region": { "type": "varchar", "nul": true, "defaut": null },
+        "regulator_name": { "type": "varchar", "nul": true, "defaut": null },
+        "kyc_requirements": { "type": "jsonb", "nul": true, "defaut": null },
+        "did_enabled": { "type": "bool", "nul": true, "defaut": "false" },
+        "esim_enabled": { "type": "bool", "nul": true, "defaut": "false" },
+        "currency_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "phase": { "type": "int2", "nul": true, "defaut": "1" },
+        "roaming_zone": { "type": "text", "nul": true, "defaut": null }
+      },
+      "valeurs": null
+    },
+    "currency_exchange_corridor": {
+      "cle": "corridor_id",
+      "uniques": null,
+      "colonnes": {
+        "corridor_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "source_currency": { "type": "bpchar", "nul": false, "defaut": null },
+        "target_currency": { "type": "bpchar", "nul": false, "defaut": null },
+        "commission_rate": { "type": "numeric", "nul": true, "defaut": "0.0150" },
+        "min_amount_xaf": { "type": "int4", "nul": true, "defaut": "500" },
+        "max_amount_xaf": { "type": "int4", "nul": true, "defaut": "10000000" },
+        "circuit_breaker_status": { "type": "text", "nul": true, "defaut": "'OPEN'::text" },
+        "circuit_breaker_tripped_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "last_rate_checked": { "type": "numeric", "nul": true, "defaut": null },
+        "is_active": { "type": "bool", "nul": true, "defaut": "true" }
+      },
+      "valeurs": { "circuit_breaker_status": ["OPEN", "TRIPPED", "HALF_OPEN"] }
+    },
+    "currency_transaction": {
+      "cle": "transaction_id",
+      "uniques": null,
+      "colonnes": {
+        "transaction_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "source_currency": { "type": "bpchar", "nul": false, "defaut": null },
+        "target_currency": { "type": "bpchar", "nul": false, "defaut": null },
+        "source_amount": { "type": "numeric", "nul": true, "defaut": null },
+        "gross_amount": { "type": "numeric", "nul": true, "defaut": null },
+        "commission_amount": { "type": "numeric", "nul": true, "defaut": null },
+        "net_amount": { "type": "numeric", "nul": true, "defaut": null },
+        "exchange_rate": { "type": "numeric", "nul": true, "defaut": null },
+        "rate_source": { "type": "text", "nul": true, "defaut": null },
+        "rate_timestamp": { "type": "timestamptz", "nul": true, "defaut": null },
+        "status": { "type": "text", "nul": true, "defaut": "'PENDING'::text" },
+        "aml_flagged": { "type": "bool", "nul": true, "defaut": "false" },
+        "orange_money_ref": { "type": "varchar", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "rate_source": ["BCE", "BEAC", "XE"], "status": ["PENDING", "CONFIRMED", "FAILED", "REFUNDED"] }
+    },
+    "data_sovereignty_consent": {
+      "cle": "consent_id",
+      "uniques": ["data_type,destination_country,user_id"],
+      "colonnes": {
+        "consent_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "destination_country": { "type": "bpchar", "nul": true, "defaut": null },
+        "data_type": { "type": "text", "nul": true, "defaut": null },
+        "is_granted": { "type": "bool", "nul": true, "defaut": "false" },
+        "granted_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "revoked_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "expires_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "legal_basis": { "type": "text", "nul": true, "defaut": null }
+      },
+      "valeurs": { "data_type": ["PROFILE", "LOCATION", "TRANSACTION", "AVATAR"], "legal_basis": ["RGPD_CONSENT", "LEGITIMATE_INTEREST", "CONTRACTUAL"] }
+    },
+    "device": {
+      "cle": "device_id",
+      "uniques": null,
+      "colonnes": {
+        "device_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "device_fingerprint": { "type": "varchar", "nul": true, "defaut": null },
+        "platform": { "type": "text", "nul": true, "defaut": null },
+        "push_token": { "type": "varchar", "nul": true, "defaut": null },
+        "ssl_pin_hash": { "type": "varchar", "nul": true, "defaut": null },
+        "last_seen_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "platform": ["IOS", "ANDROID"] }
+    },
+    "did_pool": {
+      "cle": "pool_id",
+      "uniques": null,
+      "colonnes": {
+        "pool_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "provider_id": { "type": "uuid", "nul": true, "defaut": null },
+        "range_start": { "type": "varchar", "nul": true, "defaut": null },
+        "range_end": { "type": "varchar", "nul": true, "defaut": null },
+        "total_numbers": { "type": "int4", "nul": true, "defaut": "0" },
+        "allocated_count": { "type": "int4", "nul": true, "defaut": "0" },
+        "alert_threshold_pct": { "type": "int2", "nul": true, "defaut": "90" },
+        "reorder_quantity": { "type": "int4", "nul": true, "defaut": "10000" },
+        "reorder_status": { "type": "text", "nul": true, "defaut": "'NONE'::text" },
+        "status": { "type": "text", "nul": true, "defaut": "'ACTIVE'::text" },
+        "is_exclusive": { "type": "bool", "nul": true, "defaut": "true" },
+        "reserved_for": { "type": "varchar", "nul": true, "defaut": "'SMART_ROAM'::character varying" }
+      },
+      "valeurs": { "reorder_status": ["NONE", "REORDER_PENDING", "REORDER_CONFIRMED"], "status": ["ACTIVE", "EXHAUSTED", "RESERVED"] }
+    },
+    "esim_profile": {
+      "cle": "esim_id",
+      "uniques": ["iccid"],
+      "colonnes": {
+        "esim_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "number_id": { "type": "uuid", "nul": true, "defaut": null },
+        "iccid": { "type": "varchar", "nul": false, "defaut": null },
+        "provider_id": { "type": "uuid", "nul": true, "defaut": null },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "plan_type": { "type": "text", "nul": true, "defaut": null },
+        "data_quota_mb": { "type": "int4", "nul": true, "defaut": null },
+        "data_used_mb": { "type": "int4", "nul": true, "defaut": "0" },
+        "status": { "type": "text", "nul": true, "defaut": "'ACTIVE'::text" },
+        "activated_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "expires_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "plan_type": ["DAY", "WEEK", "MONTH", "BYOE"], "status": ["ACTIVE", "SUSPENDED", "EXPIRED"] }
+    },
+    "forwarding_rule": {
+      "cle": "rule_id",
+      "uniques": null,
+      "colonnes": {
+        "rule_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "number_id": { "type": "uuid", "nul": true, "defaut": null },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "trigger_condition": { "type": "text", "nul": true, "defaut": null },
+        "action": { "type": "text", "nul": true, "defaut": null },
+        "target_number": { "type": "varchar", "nul": true, "defaut": null },
+        "priority": { "type": "int2", "nul": true, "defaut": "1" },
+        "is_active": { "type": "bool", "nul": true, "defaut": "true" },
+        "updated_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "action": ["FORWARD", "VOICEMAIL", "REJECT", "RING"], "trigger_condition": ["ALWAYS", "BUSY", "NO_ANSWER", "NEVER"] }
+    },
+    "fraud_alert": {
+      "cle": "alert_id",
+      "uniques": null,
+      "colonnes": {
+        "alert_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "profile_id": { "type": "uuid", "nul": true, "defaut": null },
+        "alert_type": { "type": "text", "nul": true, "defaut": null },
+        "anomaly_score": { "type": "float8", "nul": true, "defaut": null },
+        "triggered_by": { "type": "jsonb", "nul": true, "defaut": null },
+        "action_taken": { "type": "text", "nul": true, "defaut": null },
+        "resolved_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "action_taken": ["ALERT_ONLY", "SUSPEND_NUMBER", "BLOCK_ACCOUNT"], "alert_type": ["AMOUNT", "FREQUENCY", "LOCATION", "DEVICE"] }
+    },
+    "fraud_profile": {
+      "cle": "profile_id",
+      "uniques": ["user_id"],
+      "colonnes": {
+        "profile_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "avg_transaction_amount": { "type": "numeric", "nul": true, "defaut": null },
+        "avg_daily_transactions": { "type": "float8", "nul": true, "defaut": null },
+        "typical_countries": { "type": "jsonb", "nul": true, "defaut": null },
+        "typical_hours": { "type": "jsonb", "nul": true, "defaut": null },
+        "anomaly_score": { "type": "float8", "nul": true, "defaut": "0" },
+        "last_alert_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "total_alerts": { "type": "int4", "nul": true, "defaut": "0" },
+        "model_version": { "type": "varchar", "nul": true, "defaut": null },
+        "updated_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": null
+    },
+    "local_vault": {
+      "cle": "vault_id",
+      "uniques": null,
+      "colonnes": {
+        "vault_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "device_id": { "type": "uuid", "nul": true, "defaut": null },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "virtual_number_encrypted": { "type": "bytea", "nul": true, "defaut": null },
+        "esim_profile_encrypted": { "type": "bytea", "nul": true, "defaut": null },
+        "display_name_encrypted": { "type": "bytea", "nul": true, "defaut": null },
+        "prepared_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "expires_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "sync_version": { "type": "int4", "nul": true, "defaut": "1" }
+      },
+      "valeurs": null
+    },
+    "mvno_partner": {
+      "cle": "partner_id",
+      "uniques": null,
+      "colonnes": {
+        "partner_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "name": { "type": "varchar", "nul": false, "defaut": null },
+        "partner_type": { "type": "text", "nul": true, "defaut": null },
+        "sip_endpoint": { "type": "varchar", "nul": true, "defaut": null },
+        "smpp_endpoint": { "type": "varchar", "nul": true, "defaut": null },
+        "esim_sm_dp_url": { "type": "varchar", "nul": true, "defaut": null },
+        "agreement_status": { "type": "text", "nul": true, "defaut": "'ACTIVE'::text" },
+        "failover_priority": { "type": "int2", "nul": true, "defaut": "1" },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "coverage_score": { "type": "numeric", "nul": true, "defaut": null },
+        "latency_ms": { "type": "int4", "nul": true, "defaut": null },
+        "cost_per_day_xaf": { "type": "numeric", "nul": true, "defaut": null },
+        "api_endpoint": { "type": "text", "nul": true, "defaut": null }
+      },
+      "valeurs": { "agreement_status": ["ACTIVE", "SUSPENDED", "TERMINATED"], "partner_type": ["ORANGE_GROUP", "MVNO", "INDEPENDENT"] }
+    },
+    "residence_declaration": {
+      "cle": "declaration_id",
+      "uniques": null,
+      "colonnes": {
+        "declaration_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "origin_country": { "type": "bpchar", "nul": true, "defaut": null },
+        "destination_country": { "type": "bpchar", "nul": true, "defaut": null },
+        "residence_type": { "type": "text", "nul": true, "defaut": null },
+        "declared_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "kyc_local_status": { "type": "text", "nul": true, "defaut": "'NOT_STARTED'::text" },
+        "billing_transferred": { "type": "bool", "nul": true, "defaut": "false" },
+        "orange_money_transferred": { "type": "bool", "nul": true, "defaut": "false" }
+      },
+      "valeurs": { "kyc_local_status": ["NOT_STARTED", "IN_PROGRESS", "VERIFIED", "REJECTED"], "residence_type": ["TEMPORARY", "LONG_TERM", "PERMANENT", "STUDENT"] }
+    },
+    "session": {
+      "cle": "session_id",
+      "uniques": ["refresh_token_hash"],
+      "colonnes": {
+        "session_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": false, "defaut": null },
+        "device_id": { "type": "text", "nul": true, "defaut": null },
+        "access_token_hash": { "type": "text", "nul": true, "defaut": null },
+        "refresh_token_hash": { "type": "text", "nul": false, "defaut": null },
+        "expires_at": { "type": "timestamptz", "nul": false, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": false, "defaut": "now()" }
+      },
+      "valeurs": null
+    },
+    "subscription": {
+      "cle": "subscription_id",
+      "uniques": ["user_id"],
+      "colonnes": {
+        "subscription_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "plan_id": { "type": "uuid", "nul": true, "defaut": null },
+        "status": { "type": "text", "nul": true, "defaut": "'ACTIVE'::text" },
+        "billing_cycle": { "type": "text", "nul": true, "defaut": null },
+        "current_period_start": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "current_period_end": { "type": "timestamptz", "nul": true, "defaut": null },
+        "auto_renew": { "type": "bool", "nul": true, "defaut": "true" },
+        "orange_money_mandate_id": { "type": "varchar", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "cancelled_at": { "type": "timestamptz", "nul": true, "defaut": null }
+      },
+      "valeurs": { "billing_cycle": ["MONTHLY", "PER_TRIP"], "status": ["ACTIVE", "SUSPENDED", "CANCELLED", "EXPIRED"] }
+    },
+    "subscription_plan": {
+      "cle": "plan_id",
+      "uniques": null,
+      "colonnes": {
+        "plan_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "name": { "type": "varchar", "nul": false, "defaut": null },
+        "price_xaf": { "type": "int4", "nul": true, "defaut": "0" },
+        "billing_type": { "type": "text", "nul": true, "defaut": "'FREE'::text" },
+        "max_virtual_numbers": { "type": "int2", "nul": true, "defaut": "1" },
+        "includes_esim": { "type": "bool", "nul": true, "defaut": "false" },
+        "includes_cda": { "type": "bool", "nul": true, "defaut": "false" },
+        "includes_mhnv": { "type": "bool", "nul": true, "defaut": "false" },
+        "is_active": { "type": "bool", "nul": true, "defaut": "true" }
+      },
+      "valeurs": { "billing_type": ["FREE", "MONTHLY", "PER_TRIP"] }
+    },
+    "travel_history": {
+      "cle": "travel_id",
+      "uniques": null,
+      "colonnes": {
+        "travel_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "arrival_detected_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "departure_detected_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "detection_method": { "type": "text", "nul": true, "defaut": null },
+        "confidence_score": { "type": "int2", "nul": true, "defaut": null },
+        "number_activated": { "type": "uuid", "nul": true, "defaut": null },
+        "was_predictive": { "type": "bool", "nul": true, "defaut": "false" },
+        "declared_destination": { "type": "bpchar", "nul": true, "defaut": null },
+        "declaration_time": { "type": "timestamptz", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" }
+      },
+      "valeurs": { "detection_method": ["CELL_ID", "MCC_MNC", "WIFI", "IP", "MANUAL"] }
+    },
+    "trip_declaration": {
+      "cle": "declaration_id",
+      "uniques": null,
+      "colonnes": {
+        "declaration_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "destination_country": { "type": "bpchar", "nul": true, "defaut": null },
+        "departure_date": { "type": "date", "nul": true, "defaut": null },
+        "return_date": { "type": "date", "nul": true, "defaut": null },
+        "declaration_time": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "status": { "type": "text", "nul": true, "defaut": "'PENDING'::text" },
+        "number_id": { "type": "uuid", "nul": true, "defaut": null },
+        "vault_prepared": { "type": "bool", "nul": true, "defaut": "false" },
+        "arrival_confirmed_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "return_confirmed_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "has_own_esim": { "type": "bool", "nul": true, "defaut": "false" },
+        "own_esim_provider": { "type": "varchar", "nul": true, "defaut": null }
+      },
+      "valeurs": { "status": ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] }
+    },
+    "users": {
+      "cle": "user_id",
+      "uniques": ["phone_number"],
+      "colonnes": {
+        "user_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "phone_number": { "type": "varchar", "nul": false, "defaut": null },
+        "country_of_residence": { "type": "bpchar", "nul": true, "defaut": null },
+        "kyc_status": { "type": "text", "nul": true, "defaut": "'PENDING'::text" },
+        "kyc_verified_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "orange_money_account_id": { "type": "varchar", "nul": true, "defaut": null },
+        "plan_id": { "type": "uuid", "nul": true, "defaut": null },
+        "pin_hash": { "type": "varchar", "nul": true, "defaut": null },
+        "pin_salt": { "type": "varchar", "nul": true, "defaut": null },
+        "mfa_secret": { "type": "varchar", "nul": true, "defaut": null },
+        "behavior_profile_id": { "type": "uuid", "nul": true, "defaut": null },
+        "data_region": { "type": "varchar", "nul": true, "defaut": null },
+        "home_orange_affiliate": { "type": "varchar", "nul": true, "defaut": null },
+        "global_identity_status": { "type": "text", "nul": true, "defaut": "'PENDING_SYNC'::text" },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "updated_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "deleted_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "residence_status": { "type": "text", "nul": true, "defaut": "'RESIDENT'::text" },
+        "current_residence_country": { "type": "bpchar", "nul": true, "defaut": null },
+        "display_name": { "type": "text", "nul": true, "defaut": null },
+        "avatar_url": { "type": "text", "nul": true, "defaut": null },
+        "role": { "type": "text", "nul": true, "defaut": "'USER'::text" },
+        "user_origin_type": { "type": "text", "nul": true, "defaut": "'ORANGE_NATIVE'::text" }
+      },
+      "valeurs": {
+        "global_identity_status": ["SYNCED", "PENDING_SYNC", "DEGRADED"],
+        "kyc_status": ["PENDING", "VERIFIED", "REJECTED"],
+        "residence_status": ["RESIDENT", "EXPAT_PERMANENT", "DIGITAL_NOMAD", "STUDENT_ABROAD"]
+      }
+    },
+    "virtual_number": {
+      "cle": "number_id",
+      "uniques": ["did_number"],
+      "colonnes": {
+        "number_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": true, "defaut": null },
+        "did_number": { "type": "varchar", "nul": false, "defaut": null },
+        "country_iso": { "type": "bpchar", "nul": true, "defaut": null },
+        "did_pool_id": { "type": "uuid", "nul": true, "defaut": null },
+        "status": { "type": "text", "nul": true, "defaut": "'RESERVED'::text" },
+        "activation_mode": { "type": "text", "nul": true, "defaut": "'MANUAL'::text" },
+        "is_permanent_owner": { "type": "bool", "nul": true, "defaut": "true" },
+        "mirror_display_name": { "type": "varchar", "nul": true, "defaut": null },
+        "mirror_avatar_url": { "type": "varchar", "nul": true, "defaut": null },
+        "mirror_synced_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "activated_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "suspended_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "last_used_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "is_offline_mode": { "type": "bool", "nul": true, "defaut": "false" },
+        "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
+        "esim_required": { "type": "bool", "nul": true, "defaut": "true" }
+      },
+      "valeurs": {
+        "activation_mode": ["AUTO", "PREDICTIVE", "MANUAL"],
+        "status": ["AWAITING_ARRIVAL", "ACTIVE", "SUSPENDED", "PARKED", "RESERVED", "EXPIRED"]
+      }
+    }
+  }
+}

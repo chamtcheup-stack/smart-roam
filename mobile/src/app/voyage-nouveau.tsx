@@ -41,6 +41,7 @@ export default function NouveauVoyage () {
   if (!session) return <Redirect href='/bienvenue' />
 
   const destinations = (pays.data?.pays || []).filter((p) => p.numerosDisponibles)
+  const destinationChoisie = destinations.find((p) => p.code === destination)
   const resultat = declaration.data
 
   if (resultat) {
@@ -71,6 +72,13 @@ export default function NouveauVoyage () {
       {pays.isPending
         ? <Chargement texte='Chargement des destinations…' />
         : <Puces libelle='Destination' valeur={destination} surChoix={setDestination} options={destinations.map((p) => ({ valeur: p.code, texte: `${drapeau(p.code)} ${p.nom}` }))} />}
+      {destinationChoisie
+        ? (
+          <Texte petit secondaire>
+            {[destinationChoisie.devise ? `Monnaie locale : ${destinationChoisie.devise}` : null, destinationChoisie.esimDisponible ? 'eSIM locale disponible sur place' : null].filter(Boolean).join(' · ')}
+          </Texte>
+          )
+        : null}
       <Puces
         libelle='Date de départ'
         valeur={depart === dateLocale(0) ? 'j0' : depart === dateLocale(1) ? 'j1' : depart === dateLocale(7) ? 'j7' : null}

@@ -65,13 +65,15 @@ export const api = {
   // ── Serveur ──
   sante: () => appelApi('/api/health', 'get', publique),
   pays: () => appelApi('/api/pays', 'get', publique),
+  forfaits: () => appelApi('/api/forfaits', 'get', publique),
   infoDemo: () => appelApi('/api/demo', 'get', publique),
 
   // ── Compte ──
   demanderCode: (phoneNumber: string, motif: 'INSCRIPTION' | 'PIN_OUBLIE') =>
     appelApi('/api/auth/otp', 'post', { ...publique, corps: { phoneNumber, motif } }),
-  connexion: (phoneNumber: string, pin: string, deviceId: string) =>
-    appelApi('/api/auth/login', 'post', { ...publique, corps: { phoneNumber, pin, deviceId } }),
+  // platform : système du téléphone, enregistré avec l'appareil (anti-fraude).
+  connexion: (phoneNumber: string, pin: string, deviceId: string, platform?: 'ios' | 'android' | 'web') =>
+    appelApi('/api/auth/login', 'post', { ...publique, corps: { phoneNumber, pin, deviceId, ...(platform ? { platform } : {}) } }),
   // Compte enregistré complet (informations du client et PIN) en un seul appel.
   inscription: (demande: DemandeInscription) =>
     appelApi('/api/users/register', 'post', { ...publique, corps: demande }),

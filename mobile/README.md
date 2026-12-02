@@ -52,14 +52,12 @@ Navigateur : `npx expo start --web` ouvre l'application sur `http://localhost:80
 
 Le serveur de démonstration garde tout en mémoire : un compte créé depuis l'application disparaît dès que ce serveur s'arrête. Pour que les comptes soient enregistrés dans votre base, utilisez le serveur réel :
 
-1. Une seule fois, exécutez [`../database/migrations/001_alignement_supabase.sql`](../database/migrations/001_alignement_supabase.sql) dans l'éditeur SQL de Supabase, section par section. Deux sections comptent particulièrement ici :
-   - la section 1 crée la table des sessions : sans elle, tout le monde est déconnecté à chaque redémarrage du serveur ;
-   - la section 3 crée `users.display_name` : sans elle, le prénom et le nom saisis ne sont pas enregistrés.
+1. La base doit avoir reçu [`../database/migrations/001_alignement_supabase.sql`](../database/migrations/001_alignement_supabase.sql) : table des sessions, colonnes du profil, RLS. C'est le cas de la vôtre (vérifié le 2026-12-02). Le script [`002_ameliorations_base.sql`](../database/migrations/002_ameliorations_base.sql) est facultatif : nom de la Côte d'Ivoire, index, dates de modification.
 2. À la racine du dépôt, lancez `npm run dev` au lieu de `npm run demo:serveur`. Ce serveur lit `.env` (adresse Supabase et clé secrète).
 3. Dans ce dossier, lancez `npx expo start`, puis scannez le QR code comme pour la démo. L'adresse et le port 3000 ne changent pas.
 4. Touchez **Créer un compte**. En développement, aucun SMS n'est envoyé : le code s'affiche dans le terminal du serveur, sur la ligne « SMS simulé ». L'application le rappelle à l'écran.
 
-L'inscription enregistre le compte complet, en une fois, dans la table `users`.
+L'inscription enregistre le compte complet, en une fois, dans la table `users`. Elle se fait en quatre étapes : informations, forfait, code SMS, puis PIN avec un récapitulatif.
 
 Ce que le client saisit :
 
@@ -68,16 +66,25 @@ Ce que le client saisit :
 | Prénom et nom | `display_name` |
 | Numéro de téléphone | `phone_number` |
 | Pays de résidence | `country_of_residence` |
-| Statut de résidence (résident ou non-résident) | `residence_status` |
+| Statut de résidence : résident, expatrié, étudiant à l'étranger ou nomade numérique | `residence_status` |
+| Pays où il vit actuellement (sauf résident) | `current_residence_country` |
+| Numéro Orange Money (facultatif) | `orange_money_account_id` |
+| Forfait, parmi ceux de la table `subscription_plan` (gratuit par défaut) | `plan_id` |
 | PIN, haché et jamais en clair | `pin_hash`, `pin_salt` |
 
 Ce que le serveur remplit lui-même :
 
 - `home_orange_affiliate` : l'opérateur d'origine, déduit de l'indicatif (par exemple +237 donne Orange Cameroun) ;
+- `behavior_profile_id` : le profil anti-fraude créé avec le compte ;
 - `kyc_status` : `PENDING` jusqu'à ce que le support vérifie l'identité ;
-- `data_region`, `user_origin_type`, `global_identity_status`, `role`, `created_at`.
+- `data_region`, `user_origin_type`, `global_identity_status`, `role`, `created_at`, `updated_at`.
 
-La photo (`avatar_url`) demandera un espace de stockage des photos.
+Restent vides pour l'instant :
+
+- la photo (`avatar_url`), qui demandera un espace de stockage des photos ;
+- `mfa_secret`, qui attend une double authentification.
+
+Aucun abonnement (table `subscription`) ni paiement n'est créé à l'inscription : seul le forfait choisi est enregistré.
 
 Après une déconnexion, même involontaire (session expirée, serveur redémarré), touchez **Se connecter** : le numéro du dernier compte est déjà rempli, seul le PIN est demandé. Le PIN n'est jamais gardé sur le téléphone. Après la suppression du compte, le numéro n'est plus proposé.
 
@@ -85,16 +92,16 @@ Après une déconnexion, même involontaire (session expirée, serveur redémarr
 
 | Espace | Contenu |
 |---|---|
-| Création de compte | Prénom et nom, numéro, pays et statut de résidence, code SMS, PIN, récapitulatif ; le compte est enregistré en une fois à la fin |
+| Création de compte | Prénom et nom, numéro, pays et statut de résidence, pays de vie, Orange Money, forfait, code SMS, PIN, récapitulatif ; le compte est enregistré en une fois à la fin |
 | Connexion | Numéro et PIN ; le numéro du dernier compte est déjà rempli |
 | Accueil | Voyage en cours ou destination suggérée (acceptation ou refus transmis au serveur), numéros, détection d'arrivée |
-| Voyages | Déclaration (destination, dates), liste, annulation, pays visités |
+| Voyages | Déclaration (destination avec sa monnaie et l'eSIM disponible, dates), liste, annulation, pays visités |
 | Numéros | Statut ; règles de renvoi d'appels (ajout, activation, ordre, suppression) ; profil miroir (partage du nom et de la photo par pays) ; eSIM |
 | Argent | Devis de change, confirmation par PIN, historique |
-| Profil | Informations du compte relues sur le serveur (statut de résidence, opérateur d'origine), nom affiché, consentements RGPD, changement de PIN, déconnexion, serveur, suppression du compte (confirmée par PIN) |
+| Profil | Informations du compte relues sur le serveur (statut et pays de vie, Orange Money, forfait, opérateur d'origine), nom affiché, consentements RGPD, changement de PIN, déconnexion, serveur, suppression du compte (confirmée par PIN) |
 | Démo | Outils de simulation (mode démo uniquement) |
 | Support | Recherche d'un client par numéro, alertes de fraude récentes, stocks de numéros et réapprovisionnement (administrateurs) |
-| Fiche client | Verrouillage du compte (déblocage), vérification d'identité (KYC) avec le statut de résidence et l'opérateur d'origine déclarés, numéros (levée de suspension), alertes du client ; consultation tracée |
+| Fiche client | Verrouillage du compte (déblocage), vérification d'identité (KYC) avec les informations déclarées (statut et pays de vie, Orange Money, forfait, opérateur d'origine), numéros (levée de suspension), alertes du client ; consultation tracée |
 
 Création de compte et PIN oublié passent par un **code SMS**. Il est affiché à l'écran en mode démo, et dans le terminal du serveur en développement.
 

@@ -1,15 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useState } from 'react'
+import { Pressable, View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
+import { useForfaits, usePays } from '../../api/requetes'
 import { api, type StatutResidence } from '../../api/services'
+import type { Forfait } from '../../api/types'
 import { useSession } from '../../session/SessionContext'
 import { Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, Ligne, Message, Puces, Texte, Titre } from '../../ui/composants'
+import { espace, rayon, useTheme } from '../../ui/theme'
 import { drapeau, formaterTelephone, nomPays, normaliserTelephone, telephoneValide } from '../../utils/format'
 import { verifierNouveauPin } from '../../utils/pin'
-import { libelleStatutResidence, normaliserNom, STATUTS_RESIDENCE, verifierNom } from '../../utils/profil'
+import { atoutsForfait, forfaitParDefaut, libelleStatutResidence, normaliserNom, prixForfait, STATUTS_RESIDENCE, verifierNom } from '../../utils/profil'
 
-type Etape = 'informations' | 'code' | 'pin'
+type Etape = 'informations' | 'forfait' | 'code' | 'pin'
 
 // Champ en erreur renvoyé par le serveur → étape où le corriger.
 const ETAPE_DU_CHAMP: Record<string, Etape> = {
@@ -17,21 +21,30 @@ const ETAPE_DU_CHAMP: Record<string, Etape> = {
   phoneNumber: 'informations',
   countryResidence: 'informations',
   residenceStatus: 'informations',
+  currentResidenceCountry: 'informations',
+  orangeMoneyAccountId: 'informations',
+  planId: 'forfait',
   otpCode: 'code',
   pin: 'pin'
 }
 
+const AUTRE_PAYS = 'AUTRE'
+
 // Création de compte : toutes les informations du client (table users), le
-// code SMS puis le PIN. Le compte n'est enregistré qu'à la fin, complet, en un
-// seul appel : ensuite, le numéro et le PIN suffisent pour se reconnecter.
+// forfait, le code SMS puis le PIN. Le compte n'est enregistré qu'à la fin,
+// complet, en un seul appel : ensuite, le numéro et le PIN suffisent.
 export default function Inscription () {
   const { ouvrirSession, mode } = useSession()
-  const pays = useQuery({ queryKey: ['pays'], queryFn: api.pays, staleTime: 5 * 60_000 })
+  const pays = usePays()
+  const forfaits = useForfaits()
   const [etape, setEtape] = useState<Etape>('informations')
   const [nom, setNom] = useState('')
   const [telephone, setTelephone] = useState('')
   const [paysResidence, setPaysResidence] = useState<string | null>(null)
   const [statut, setStatut] = useState<StatutResidence>('RESIDENT')
+  const [paysVie, setPaysVie] = useState<string | null>(null)
+  const [orangeMoney, setOrangeMoney] = useState('')
+  const [planChoisi, setPlanChoisi] = useState<string | null>(null)
   // Numéro auquel le dernier code a été envoyé : inutile d'en redemander un pour le même numéro.
   const [numeroDuCode, setNumeroDuCode] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -43,13 +56,23 @@ export default function Inscription () {
   const [dejaInscrit, setDejaInscrit] = useState(false)
   const [envoi, setEnvoi] = useState(false)
 
+  const listePays = pays.data?.pays || []
+  const catalogue = forfaits.data || []
+  const avecForfaits = catalogue.length > 0
+  const forfait = catalogue.find((f) => f.id === planChoisi) ?? forfaitParDefaut(catalogue)
+
   const numero = normaliserTelephone(telephone)
+  const numeroOrangeMoney = orangeMoney.trim() ? normaliserTelephone(orangeMoney) : null
+  const resident = statut === 'RESIDENT'
   const erreurNom = nom.trim() ? verifierNom(nom) : null
-  const informationsValides = verifierNom(nom) === null && telephoneValide(numero) && paysResidence !== null
+  const erreurOrangeMoney = numeroOrangeMoney && !telephoneValide(numeroOrangeMoney) ? 'Format attendu : +indicatif suivi du numéro' : null
+  const informationsValides = verifierNom(nom) === null && telephoneValide(numero) && paysResidence !== null &&
+    (resident || paysVie !== null) && !erreurOrangeMoney
   const codeDejaRecu = numeroDuCode === numero
   const erreurPin = pin.length === 4 ? verifierNouveauPin(pin, confirmation) : null
   const pinValide = pin.length === 4 && confirmation === pin && !erreurPin
-  const libellePays = pays.data?.pays.find((p) => p.code === paysResidence)?.nom ?? nomPays(paysResidence)
+  const libellePays = (code: string | null) => listePays.find((p) => p.code === code)?.nom ?? nomPays(code)
+  const numeroEtape = { informations: 1, forfait: 2, code: avecForfaits ? 3 : 2, pin: avecForfaits ? 4 : 3 }[etape]
 
   const allerA = (suivante: Etape) => {
     setErreur(null)
@@ -77,17 +100,23 @@ export default function Inscription () {
     }
   }
 
-  // 1 → 2. Code SMS : prouve que vous possédez ce numéro.
-  const demanderCode = () => executer(async () => {
-    const reponse = await api.demanderCode(numero, 'INSCRIPTION')
-    setNumeroDuCode(numero)
-    setCodeDemo(reponse.codeDemo || null)
-    setCodeDansJournal(Boolean(reponse.codeDansJournalServeur))
-    setCode(reponse.codeDemo || '')
-    setEtape('code')
-  })
+  // Code SMS : prouve que vous possédez ce numéro (déjà reçu pour ce numéro : on le réutilise).
+  const versCode = () => {
+    if (codeDejaRecu) {
+      allerA('code')
+      return
+    }
+    void executer(async () => {
+      const reponse = await api.demanderCode(numero, 'INSCRIPTION')
+      setNumeroDuCode(numero)
+      setCodeDemo(reponse.codeDemo || null)
+      setCodeDansJournal(Boolean(reponse.codeDansJournalServeur))
+      setCode(reponse.codeDemo || '')
+      setEtape('code')
+    })
+  }
 
-  // 3. Enregistrement du compte complet, puis ouverture de la session.
+  // Enregistrement du compte complet, puis ouverture de la session.
   const creerCompte = () => executer(async () => {
     if (!paysResidence) return
     const reponse = await api.inscription({
@@ -95,6 +124,9 @@ export default function Inscription () {
       countryResidence: paysResidence,
       displayName: normaliserNom(nom),
       residenceStatus: statut,
+      ...(!resident && paysVie && paysVie !== AUTRE_PAYS ? { currentResidenceCountry: paysVie } : {}),
+      ...(numeroOrangeMoney ? { orangeMoneyAccountId: numeroOrangeMoney } : {}),
+      ...(forfait ? { planId: forfait.id } : {}),
       pin,
       ...(code ? { otpCode: code } : {})
     })
@@ -105,10 +137,13 @@ export default function Inscription () {
   const versConnexion = dejaInscrit
     ? <Bouton titre='Se connecter avec ce numéro' icone='log-in-outline' variante='secondaire' surAppui={() => router.replace({ pathname: '/connexion', params: { telephone } })} />
     : null
+  const boutonCode = (titre: string) => codeDejaRecu
+    ? <Bouton titre='Continuer' icone='arrow-forward' surAppui={versCode} desactive={!informationsValides} />
+    : <Bouton titre={titre} icone='chatbubble-ellipses-outline' surAppui={versCode} chargement={envoi} desactive={!informationsValides} />
 
   return (
     <Ecran enTeteNavigation>
-      <Texte secondaire>Étape {etape === 'informations' ? 1 : etape === 'code' ? 2 : 3} sur 3</Texte>
+      <Texte secondaire>Étape {numeroEtape} sur {avecForfaits ? 4 : 3}</Texte>
 
       {etape === 'informations'
         ? (
@@ -145,18 +180,64 @@ export default function Inscription () {
                 <Puces
                   libelle='Pays de résidence'
                   valeur={paysResidence}
-                  surChoix={setPaysResidence}
-                  options={(pays.data?.pays || []).map((p) => ({ valeur: p.code, texte: `${drapeau(p.code)} ${p.nom}` }))}
+                  surChoix={(choix) => {
+                    setPaysResidence(choix)
+                    if (paysVie === choix) setPaysVie(null)
+                  }}
+                  options={listePays.map((p) => ({ valeur: p.code, texte: `${drapeau(p.code)} ${p.nom}` }))}
                 />
                 )}
             <Message texte={pays.error ? messageErreur(pays.error) : null} ton='danger' />
             <Puces libelle='Statut de résidence' valeur={statut} surChoix={setStatut} options={STATUTS_RESIDENCE} />
-            <Texte petit secondaire>Non-résident : vous séjournez dans ce pays pour un temps (études, mission…).</Texte>
+            <Texte petit secondaire>{STATUTS_RESIDENCE.find((s) => s.valeur === statut)?.aide}</Texte>
+            {!resident
+              ? (
+                <Puces
+                  libelle='Pays où vous vivez actuellement'
+                  valeur={paysVie}
+                  surChoix={setPaysVie}
+                  options={[
+                    ...listePays.filter((p) => p.code !== paysResidence).map((p) => ({ valeur: p.code, texte: `${drapeau(p.code)} ${p.nom}` })),
+                    { valeur: AUTRE_PAYS, texte: statut === 'DIGITAL_NOMAD' ? 'Pas de pays fixe' : 'Autre pays' }
+                  ]}
+                />
+                )
+              : null}
+            <Champ
+              libelle='Numéro Orange Money (facultatif)'
+              value={orangeMoney}
+              onChangeText={setOrangeMoney}
+              keyboardType='phone-pad'
+              placeholder='+225 07 00 00 00 03'
+              erreur={erreurOrangeMoney}
+              aide='Laissez vide si vous n’avez pas de compte Orange Money.'
+            />
+            {telephoneValide(numero) && numeroOrangeMoney !== numero
+              ? <Bouton titre='Utiliser mon numéro de téléphone' variante='discret' compact surAppui={() => setOrangeMoney(telephone)} />
+              : null}
             <Message texte={erreur} ton='danger' />
             {versConnexion}
-            {codeDejaRecu
-              ? <Bouton titre='Continuer' icone='arrow-forward' surAppui={() => allerA('code')} desactive={!informationsValides} />
-              : <Bouton titre='Recevoir le code par SMS' icone='chatbubble-ellipses-outline' surAppui={demanderCode} chargement={envoi} desactive={!informationsValides} />}
+            {avecForfaits
+              ? <Bouton titre='Continuer' icone='arrow-forward' surAppui={() => allerA('forfait')} desactive={!informationsValides} />
+              : boutonCode('Recevoir le code par SMS')}
+          </>
+          )
+        : null}
+
+      {etape === 'forfait'
+        ? (
+          <>
+            <Titre niveau={2}>Votre forfait</Titre>
+            <Texte secondaire>Aucun paiement n’est demandé à l’inscription.</Texte>
+            {forfaits.isPending ? <Chargement texte='Chargement des forfaits…' /> : null}
+            <View accessibilityRole='radiogroup' style={{ gap: espace.s }}>
+              {catalogue.map((f) => (
+                <CarteForfait key={f.id} forfait={f} choisi={f.id === forfait?.id} surChoix={() => setPlanChoisi(f.id)} />
+              ))}
+            </View>
+            <Message texte={erreur} ton='danger' />
+            {boutonCode('Recevoir le code par SMS')}
+            <Bouton titre='Modifier mes informations' variante='discret' surAppui={() => allerA('informations')} />
           </>
           )
         : null}
@@ -193,8 +274,13 @@ export default function Inscription () {
               />
               <Ligne libelle='Prénom et nom' valeur={normaliserNom(nom)} />
               <Ligne libelle='Téléphone' valeur={formaterTelephone(numero)} />
-              <Ligne libelle='Pays de résidence' valeur={`${drapeau(paysResidence)} ${libellePays}`} />
+              <Ligne libelle='Pays de résidence' valeur={`${drapeau(paysResidence)} ${libellePays(paysResidence)}`} />
               <Ligne libelle='Statut de résidence' valeur={libelleStatutResidence(statut)} />
+              {!resident
+                ? <Ligne libelle='Pays de vie actuel' valeur={paysVie && paysVie !== AUTRE_PAYS ? `${drapeau(paysVie)} ${libellePays(paysVie)}` : 'Non précisé'} />
+                : null}
+              <Ligne libelle='Orange Money' valeur={numeroOrangeMoney ? formaterTelephone(numeroOrangeMoney) : 'Aucun compte'} />
+              {forfait ? <Ligne libelle='Forfait' valeur={`${forfait.nom} · ${prixForfait(forfait)}`} /> : null}
             </Carte>
             <Message texte={erreur} ton='danger' />
             {versConnexion}
@@ -203,5 +289,35 @@ export default function Inscription () {
           )
         : null}
     </Ecran>
+  )
+}
+
+// Forfait proposé : nom, prix, atouts ; bordure orange et coche une fois choisi.
+function CarteForfait ({ forfait, choisi, surChoix }: { forfait: Forfait; choisi: boolean; surChoix: () => void }) {
+  const { couleurs } = useTheme()
+  return (
+    <Pressable
+      role='radio'
+      aria-checked={choisi}
+      accessibilityLabel={`${forfait.nom}, ${prixForfait(forfait)}`}
+      onPress={surChoix}
+      style={{
+        flexDirection: 'row',
+        gap: espace.m,
+        alignItems: 'center',
+        padding: espace.m,
+        borderRadius: rayon.m,
+        borderWidth: choisi ? 2 : 1,
+        borderColor: choisi ? couleurs.primaire : couleurs.bordure,
+        backgroundColor: choisi ? couleurs.surfaceAccent : couleurs.surface
+      }}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Texte gras>{forfait.nom}</Texte>
+        <Texte>{prixForfait(forfait)}</Texte>
+        <Texte petit secondaire>{atoutsForfait(forfait).join(' · ')}</Texte>
+      </View>
+      <Ionicons name={choisi ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={choisi ? couleurs.primaire : couleurs.texteSecondaire} />
+    </Pressable>
   )
 }

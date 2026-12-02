@@ -19,9 +19,12 @@ const declarerDestination = async (req, res) => {
   const paysISO = v.paysISO(req.body.paysISO, 'paysISO')
   const dateDepart = v.date(req.body.dateDepart, 'dateDepart')
   const dateRetour = v.date(req.body.dateRetour, 'dateRetour', { optionnel: true }) || null
+  // eSIM achetée ailleurs (mode BYOE) : aucune eSIM locale ne sera fournie.
+  const esimPersonnelle = v.booleen(req.body.esimPersonnelle, 'esimPersonnelle', { optionnel: true, defaut: false })
+  const fournisseurEsim = esimPersonnelle ? v.chaine(req.body.fournisseurEsim, 'fournisseurEsim', { optionnel: true, max: 60 }) || null : null
 
   // Deux déclarations simultanées du même voyage : la seconde retrouve la première.
-  const resultat = await executerEnExclusion(`declaration:${userId}`, () => declarer({ userId, paysISO, dateDepart, dateRetour }))
+  const resultat = await executerEnExclusion(`declaration:${userId}`, () => declarer({ userId, paysISO, dateDepart, dateRetour, esimPersonnelle, fournisseurEsim }))
 
   if (resultat.statut === 'EXISTANTE') {
     return res.status(200).json({

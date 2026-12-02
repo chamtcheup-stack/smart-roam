@@ -238,7 +238,9 @@ describe('stock (exploitation)', () => {
     assert.equal((await app.appel('POST', '/api/stock/check', { cle: CLE_SERVICE, corps: { paysISO: 'BR' } })).statut, 404)
     assert.equal((await app.appel('POST', '/api/stock/check', { cle: CLE_SERVICE, corps: { paysISO: 'fr' } })).json.pools.length, 1)
     assert.ok(Array.isArray((await app.appel('POST', '/api/stock/jit/run', { cle: CLE_SERVICE })).json.rapport))
-    assert.ok(actionsAuditees().some((a) => a.startsWith('STOCK:REAPPRO_CONFIRME') && a.endsWith(':SERVICE')))
+    // Clé de service : acteur SYSTEM en base (types admis), rôle d'origine dans details.
+    const reappro = faux.tables.audit_log.find((ligne) => ligne.entity_type === 'STOCK' && ligne.action.startsWith('REAPPRO_CONFIRME'))
+    assert.deepEqual([reappro.actor_type, reappro.details.acteur], ['SYSTEM', 'SERVICE'])
   })
 
   test('pagination : limite hors bornes refusée', async () => {

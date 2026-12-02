@@ -127,8 +127,19 @@ describe('relecture : routes de l\'application mobile et corrections', () => {
   test('liste publique des pays (inscription, destinations)', async () => {
     const reponse = await app.appel('GET', '/api/pays')
     assert.equal(reponse.statut, 200)
-    assert.deepEqual(reponse.json.pays.find((p) => p.code === 'FR'), { code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: 'EU_FREE' })
+    assert.deepEqual(reponse.json.pays.find((p) => p.code === 'FR'), {
+      code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: 'EU_FREE', devise: 'EUR', esimDisponible: true
+    })
     assert.equal(reponse.json.pays.find((p) => p.code === 'CM').numerosDisponibles, false)
+  })
+
+  test('forfaits : catalogue identique à la base réelle, du moins cher au plus cher', async () => {
+    const reponse = await app.appel('GET', '/api/forfaits')
+    assert.equal(reponse.statut, 200)
+    assert.deepEqual(reponse.json.forfaits.map((f) => f.nom), [
+      'Smart Roam Free', 'Smart Roam Résidence', 'Smart Roam Plus', 'Pack Mobilité Essentiel',
+      'Smart Roam Premium', 'Pack Mobilité Famille', 'Pack Mobilité Business'
+    ])
   })
 
   test('connexion : rôle et nom affiché renvoyés', async () => {
@@ -209,6 +220,18 @@ describe('relecture : routes de l\'application mobile et corrections', () => {
     assert.equal((await app.appel('POST', '/api/prediction/feedback', { jeton, corps: { paysISO: 'FR', acceptee: true } })).statut, 200)
     assert.equal((await app.appel('POST', '/api/prediction/suggest', { jeton, corps: {} })).json.suggestion.paysISO, 'FR')
     assert.ok(requerir('src/demo/baseDemo').tables.audit_log.some((ligne) => ligne.action === 'SUGGESTION_ACCEPTEE_FR'))
+  })
+
+  test('voyage déclaré depuis la suggestion : historique et numéro marqués « prédiction »', async () => {
+    const base = requerir('src/demo/baseDemo')
+    const jeton = await connecter('awa')
+    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    // Voyage créé ici, ou déjà déclaré par un test précédent (200).
+    assert.ok([200, 201].includes((await app.appel('POST', '/api/declarations/new', { jeton, corps: { paysISO: 'FR', dateDepart: demain } })).statut))
+    assert.equal((await app.appel('POST', '/api/prediction/feedback', { jeton, corps: { paysISO: 'FR', acceptee: true } })).statut, 200)
+    const historique = base.tables.travel_history.find((h) => h.user_id === ID.awa && h.country_iso === 'FR' && h.arrival_detected_at === null)
+    assert.equal(historique.was_predictive, true)
+    assert.equal(base.tables.virtual_number.find((n) => n.number_id === ID.numeroAwaFR).activation_mode, 'PREDICTIVE')
   })
 
   test('règle de renvoi supprimée définitivement (désactiver = PUT isActive)', async () => {

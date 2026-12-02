@@ -170,7 +170,8 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     // En démo, un compte fictif se connecte depuis son appareil « habituel »
     // (reconnu par l'anti-fraude) ; sinon, identifiant propre à ce téléphone.
     const compteDemo = infoDemo?.comptes.find((compte) => compte.telephone === telephone)
-    const reponse = await api.connexion(telephone, pin, compteDemo?.deviceId || appareilRef.current)
+    const plateforme = Platform.OS === 'ios' || Platform.OS === 'android' || Platform.OS === 'web' ? Platform.OS : undefined
+    const reponse = await api.connexion(telephone, pin, compteDemo?.deviceId || appareilRef.current, plateforme)
     await ouvrirSession(reponse)
   }, [infoDemo, ouvrirSession])
 

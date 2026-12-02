@@ -12,7 +12,7 @@
 // ════════════════════════════════════════════════════════════
 
 const supabase = require('../supabase')
-const { donnees } = require('../utils/db')
+const { donnees, executerSansEchec } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
 
 const SEUIL_SUGGESTION = 0.60
@@ -143,8 +143,21 @@ const enregistrerSuggestionRefusee = async (userId, paysISO, maintenant = new Da
 
 // Suggestion acceptée (voyage déclaré depuis la suggestion) : un refus antérieur
 // pour ce pays est levé ; l'acceptation est tracée (mesure de la justesse des prédictions).
+// Voyage déclaré depuis la suggestion : marqué dans l'historique
+// (travel_history.was_predictive) et sur le numéro préparé
+// (virtual_number.activation_mode = PREDICTIVE), pour mesurer la justesse.
 const enregistrerSuggestionAcceptee = async (userId, paysISO) => {
   suggestionsRefusees.delete(`${userId}:${paysISO}`)
+  await executerSansEchec(
+    supabase.from('travel_history').update({ was_predictive: true })
+      .eq('user_id', userId).eq('country_iso', paysISO).is('arrival_detected_at', null),
+    'voyage issu d\'une prédiction'
+  )
+  await executerSansEchec(
+    supabase.from('virtual_number').update({ activation_mode: 'PREDICTIVE' })
+      .eq('user_id', userId).eq('country_iso', paysISO).eq('status', 'AWAITING_ARRIVAL'),
+    'numéro préparé par prédiction'
+  )
   return journaliserAudit({
     userId,
     entite: 'PREDICTION',

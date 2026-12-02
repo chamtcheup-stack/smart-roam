@@ -8,6 +8,9 @@ const useIdentifiant = () => useSession().utilisateur?.user_id ?? ''
 
 export const usePays = () => useQuery({ queryKey: ['pays'], queryFn: api.pays, staleTime: 5 * 60_000 })
 
+// Catalogue des forfaits (table subscription_plan) : inscription, profil, support.
+export const useForfaits = () => useQuery({ queryKey: ['forfaits'], queryFn: async () => (await api.forfaits()).forfaits, staleTime: 5 * 60_000 })
+
 export const useNumeros = () => {
   const userId = useIdentifiant()
   return useQuery({ queryKey: ['numeros', userId], queryFn: async () => (await api.numeros(userId)).numeros, enabled: Boolean(userId) })

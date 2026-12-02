@@ -106,7 +106,8 @@ paths:
               properties:
                 phoneNumber: { type: string, example: '+237699123456' }
                 pin: { type: string, pattern: '^\d{4}$' }
-                deviceId: { type: string, maxLength: 128, description: Identifiant stable de l'appareil (anti-fraude) }
+                deviceId: { type: string, maxLength: 128, description: Identifiant stable de l'appareil (anti-fraude), enregistré dans device.device_fingerprint }
+                platform: { type: string, enum: [ios, android, web], description: Système de l'appareil (casse indifférente) ; ios et android sont enregistrés avec l'appareil }
       responses:
         '200':
           description: Connexion réussie
@@ -369,6 +370,114 @@ paths:
               schema: { $ref: '#/components/schemas/ReponseKYC' }
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
+  /api/users/{userId}/abonnement:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    get:
+      tags: [Utilisateurs]
+      summary: Forfait du compte et abonnement en cours
+      responses:
+        '200':
+          description: 'Forfait (users.plan_id) et abonnement (subscription) ; null si aucun'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseAbonnement' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+    put:
+      tags: [Utilisateurs]
+      summary: Changer de forfait et/ou régler le renouvellement automatique
+      description: |
+        Un nouveau forfait ouvre une nouvelle période d'abonnement. Le renouvellement
+        automatique ne concerne que les forfaits mensuels. Aucun paiement n'est
+        prélevé tant qu'Orange Money n'est pas branché.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                planId: { type: string, description: Forfait actif de /api/forfaits }
+                autoRenew: { type: boolean }
+      responses:
+        '200':
+          description: Abonnement mis à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseAbonnement' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /api/users/{userId}/residence:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    get:
+      tags: [Utilisateurs]
+      summary: Lieu de vie et déclarations d'installation à l'étranger
+      responses:
+        '200':
+          description: Situation de résidence et déclarations, la plus récente d'abord
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseResidence' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+    post:
+      tags: [Utilisateurs]
+      summary: Déclarer un changement de lieu de vie
+      description: |
+        Met à jour residence_status et current_residence_country ; une installation hors
+        du pays de résidence crée une déclaration (residence_declaration) suivie par le support.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [residenceStatus]
+              properties:
+                residenceStatus: { type: string, enum: [RESIDENT, EXPAT_PERMANENT, STUDENT_ABROAD, DIGITAL_NOMAD] }
+                currentResidenceCountry: { type: string, example: FR }
+                residenceType: { type: string, enum: [TEMPORARY, LONG_TERM, PERMANENT, STUDENT], description: 'Par défaut : déduit du statut' }
+      responses:
+        '201':
+          description: Changement enregistré
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseChangementResidence' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /api/users/{userId}/residence/{declarationId}:
+    put:
+      tags: [Utilisateurs]
+      summary: Suivre une installation à l'étranger (ADMIN / SERVICE)
+      security:
+        - bearerAuth: []
+        - cleService: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdChemin'
+        - { name: declarationId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kycLocalStatus: { type: string, enum: [NOT_STARTED, IN_PROGRESS, VERIFIED, REJECTED] }
+                billingTransferred: { type: boolean }
+                orangeMoneyTransferred: { type: boolean }
+      responses:
+        '200':
+          description: Déclaration mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseSuiviResidence' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
 
   /api/security/pin/create:
     post:
@@ -467,6 +576,7 @@ paths:
         - cleService: []
       parameters:
         - { name: userId, in: query, required: false, schema: { type: string }, description: Limiter aux alertes d'un compte }
+        - { name: ouvertes, in: query, required: false, schema: { type: boolean }, description: Seulement les alertes pas encore traitées }
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
@@ -476,6 +586,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PageAlertes' }
         '403': { $ref: '#/components/responses/Interdit' }
+  /api/security/fraud-alerts/{alertId}/resolve:
+    put:
+      tags: [Sécurité]
+      summary: Marquer une alerte de fraude comme traitée (ADMIN / SERVICE)
+      security:
+        - bearerAuth: []
+        - cleService: []
+      parameters:
+        - { name: alertId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 'Alerte traitée (resolved_at) ; un nouvel appel ne change pas la date'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseAlerte' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
   /api/security/numbers/{numberId}/reactivate:
     put:
       tags: [Sécurité]
@@ -516,6 +643,8 @@ paths:
                 paysISO: { type: string, example: FR }
                 dateDepart: { type: string, format: date }
                 dateRetour: { type: string, format: date }
+                esimPersonnelle: { type: boolean, description: 'eSIM achetée ailleurs (mode BYOE) : aucune eSIM locale fournie' }
+                fournisseurEsim: { type: string, maxLength: 60, description: Opérateur de cette eSIM }
       responses:
         '201':
           description: Déclaration créée
@@ -529,6 +658,11 @@ paths:
               schema: { $ref: '#/components/schemas/ReponseDeclaration' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '409': { $ref: '#/components/responses/Conflit' }
+        '403':
+          description: 'Limite de numéros du forfait atteinte (code LIMITE_FORFAIT)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erreur' }
         '503': { $ref: '#/components/responses/Indisponible' }
   /api/declarations/{userId}:
     get:
@@ -925,10 +1059,23 @@ paths:
       security: []
       responses:
         '200':
-          description: 'Liste { code, nom, numerosDisponibles, zoneRoaming }'
+          description: 'Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible }'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ListePays' }
+
+  /api/forfaits:
+    get:
+      tags: [Supervision]
+      summary: Forfaits Smart Roam proposés à l'inscription (actifs, du moins cher au plus cher)
+      description: Liste vide si la base n'a pas de catalogue de forfaits (table subscription_plan).
+      security: []
+      responses:
+        '200':
+          description: Liste des forfaits actifs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeForfaits' }
 
   /api/prediction/suggest:
     post:
@@ -1232,14 +1379,22 @@ components:
           description: Prénom et nom (lettres, espaces, apostrophes, points, tirets), présentés aux correspondants si le client l'accepte.
         residenceStatus:
           type: string
-          enum: [RESIDENT, NON_RESIDENT]
-          description: RESIDENT (par défaut) = vit dans le pays de résidence ; NON_RESIDENT = y séjourne temporairement.
+          enum: [RESIDENT, EXPAT_PERMANENT, STUDENT_ABROAD, DIGITAL_NOMAD]
+          description: 'RESIDENT (par défaut) : vit dans le pays de résidence ; sinon expatrié, étudiant à l''étranger ou nomade numérique.'
+        currentResidenceCountry:
+          type: string
+          example: FR
+          description: Pays où le client vit actuellement (référencé dans /api/pays), pour un statut autre que RESIDENT ; pour un résident, c'est le pays de résidence.
+        orangeMoneyAccountId:
+          type: string
+          example: '+237699123456'
+          description: Numéro du compte Orange Money (format international).
         pin:
           type: string
           pattern: '^\d{4}$'
           example: '4826'
           description: Premier PIN (4 chiffres, ni répétition ni suite). Sans lui, le définir ensuite avec POST /api/security/pin/create.
-        planId: { type: string }
+        planId: { type: string, description: Forfait choisi (identifiant d'un forfait actif de /api/forfaits) }
         otpCode:
           type: string
           example: '482913'
@@ -1289,7 +1444,9 @@ components:
         home_orange_affiliate: { type: [string, 'null'] }
         data_region: { type: [string, 'null'] }
         plan_id: { type: [string, integer, 'null'] }
-        residence_status: { type: [string, 'null'] }
+        residence_status: { type: [string, 'null'], description: 'RESIDENT, EXPAT_PERMANENT, STUDENT_ABROAD ou DIGITAL_NOMAD' }
+        current_residence_country: { type: [string, 'null'], description: Pays où le client vit actuellement }
+        orange_money_account_id: { type: [string, 'null'], description: Numéro du compte Orange Money }
         global_identity_status: { type: [string, 'null'] }
         user_origin_type: { type: [string, 'null'] }
         created_at: { type: [string, 'null'] }
@@ -1363,19 +1520,110 @@ components:
         etaitVerrouille: { type: boolean }
     Pays:
       type: object
-      required: [code, nom, numerosDisponibles, zoneRoaming]
+      required: [code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible]
       properties:
         code: { type: string, example: FR }
         nom: { type: string, example: France }
         numerosDisponibles: { type: boolean, description: Un numéro local peut être attribué dans ce pays }
         zoneRoaming: { type: [string, 'null'], example: EU_FREE }
+        devise: { type: [string, 'null'], example: EUR, description: Monnaie locale (ISO 4217) }
+        esimDisponible: { type: boolean, description: Une eSIM locale peut être fournie dans ce pays }
+    Abonnement:
+      type: object
+      required: [subscription_id, plan_id, status]
+      properties:
+        subscription_id: { type: string }
+        user_id: { type: string }
+        plan_id: { type: [string, 'null'] }
+        status: { type: string, enum: [ACTIVE, SUSPENDED, CANCELLED, EXPIRED] }
+        billing_cycle: { type: [string, 'null'], enum: [MONTHLY, PER_TRIP, null] }
+        current_period_start: { type: [string, 'null'] }
+        current_period_end: { type: [string, 'null'], description: Échéance de la période (forfait mensuel) }
+        auto_renew: { type: [boolean, 'null'] }
+        orange_money_mandate_id: { type: [string, 'null'], description: Mandat de prélèvement Orange Money (à brancher) }
+        created_at: { type: [string, 'null'] }
+        cancelled_at: { type: [string, 'null'] }
+    ReponseAbonnement:
+      type: object
+      required: [forfait, abonnement]
+      properties:
+        message: { type: string }
+        forfait:
+          oneOf:
+            - $ref: '#/components/schemas/Forfait'
+            - type: 'null'
+        abonnement:
+          oneOf:
+            - $ref: '#/components/schemas/Abonnement'
+            - type: 'null'
+    DeclarationResidence:
+      type: object
+      required: [declaration_id, user_id, origin_country, destination_country, residence_type, kyc_local_status]
+      properties:
+        declaration_id: { type: string }
+        user_id: { type: string }
+        origin_country: { type: [string, 'null'] }
+        destination_country: { type: [string, 'null'] }
+        residence_type: { type: string, enum: [TEMPORARY, LONG_TERM, PERMANENT, STUDENT] }
+        declared_at: { type: [string, 'null'] }
+        kyc_local_status: { type: string, enum: [NOT_STARTED, IN_PROGRESS, VERIFIED, REJECTED] }
+        billing_transferred: { type: [boolean, 'null'] }
+        orange_money_transferred: { type: [boolean, 'null'] }
+    ReponseResidence:
+      type: object
+      required: [statut, paysResidence, paysVie, declarations]
+      properties:
+        statut: { type: string, enum: [RESIDENT, EXPAT_PERMANENT, STUDENT_ABROAD, DIGITAL_NOMAD] }
+        paysResidence: { type: [string, 'null'] }
+        paysVie: { type: [string, 'null'] }
+        declarations: { type: array, items: { $ref: '#/components/schemas/DeclarationResidence' } }
+    ReponseChangementResidence:
+      type: object
+      required: [message, user, declaration]
+      properties:
+        message: { type: string }
+        user: { $ref: '#/components/schemas/Utilisateur' }
+        declaration:
+          oneOf:
+            - $ref: '#/components/schemas/DeclarationResidence'
+            - type: 'null'
+    ReponseSuiviResidence:
+      type: object
+      required: [message, declaration]
+      properties:
+        message: { type: string }
+        declaration: { $ref: '#/components/schemas/DeclarationResidence' }
+    ReponseAlerte:
+      type: object
+      required: [message, alerte]
+      properties:
+        message: { type: string }
+        alerte: { $ref: '#/components/schemas/AlerteFraude' }
+    Forfait:
+      type: object
+      required: [id, nom, prix, facturation, numerosMax, esimIncluse, cdaIncluse, mhnvIncluse]
+      properties:
+        id: { type: string }
+        nom: { type: string, example: Smart Roam Plus }
+        prix: { type: integer, description: Prix en francs CFA (XAF), 0 pour un forfait gratuit }
+        facturation: { type: string, enum: [FREE, MONTHLY, PER_TRIP], description: 'Gratuit, par mois ou par voyage' }
+        numerosMax: { type: integer, description: Nombre maximal de numéros locaux }
+        esimIncluse: { type: boolean }
+        cdaIncluse: { type: boolean, description: Option CDA du forfait (subscription_plan.includes_cda) }
+        mhnvIncluse: { type: boolean, description: Option MHNV du forfait (subscription_plan.includes_mhnv) }
+    ListeForfaits:
+      type: object
+      required: [forfaits, total]
+      properties:
+        forfaits: { type: array, items: { $ref: '#/components/schemas/Forfait' } }
+        total: { type: integer }
     ListePays:
       type: object
       required: [pays, total]
       properties:
         pays: { type: array, items: { $ref: '#/components/schemas/Pays' } }
         total: { type: integer }
-    StatutNumero: { type: string, enum: [AWAITING_ARRIVAL, ACTIVE, PARKED, SUSPENDED] }
+    StatutNumero: { type: string, enum: [AWAITING_ARRIVAL, ACTIVE, PARKED, SUSPENDED, RESERVED, EXPIRED] }
     NumeroVirtuel:
       type: object
       required: [number_id, user_id, did_number, country_iso, status]
@@ -1392,6 +1640,8 @@ components:
         mirror_display_name: { type: [string, 'null'] }
         mirror_avatar_url: { type: [string, 'null'] }
         mirror_synced_at: { type: [string, 'null'] }
+        activation_mode: { type: [string, 'null'], description: 'AUTO (signaux), PREDICTIVE (prédiction acceptée) ou MANUAL' }
+        last_used_at: { type: [string, 'null'], description: Dernier appel reçu }
         created_at: { type: [string, 'null'] }
     PageNumeros:
       allOf:
@@ -1440,6 +1690,7 @@ components:
         number_id: { type: [string, 'null'] }
         vault_prepared: { type: [boolean, 'null'] }
         has_own_esim: { type: [boolean, 'null'] }
+        own_esim_provider: { type: [string, 'null'], description: Opérateur de l'eSIM personnelle }
         declaration_time: { type: string }
         arrival_confirmed_at: { type: [string, 'null'] }
         return_confirmed_at: { type: [string, 'null'] }
@@ -1535,6 +1786,7 @@ components:
         data_used_mb: { type: [number, 'null'] }
         status: { type: string, example: ACTIVE }
         activated_at: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'], description: Échéance enregistrée du forfait }
         expire_le: { type: [string, 'null'], description: Échéance calculée du forfait (null sans échéance) }
     PageEsims:
       allOf:
@@ -1599,6 +1851,7 @@ components:
         rate_source: { type: [string, 'null'] }
         rate_timestamp: { type: [string, 'null'] }
         status: { type: string }
+        aml_flagged: { type: [boolean, 'null'], description: Signalée par le contrôle anti-fraude (lutte contre le blanchiment) }
         created_at: { type: string }
     PageTransactions:
       allOf:
@@ -1627,7 +1880,8 @@ components:
         destination_country: { type: string }
         data_type: { type: string, enum: [PROFILE, AVATAR, LOCATION, TRANSACTION] }
         is_granted: { type: boolean }
-        granted_at: { type: string }
+        granted_at: { type: [string, 'null'] }
+        revoked_at: { type: [string, 'null'], description: Date du retrait de l'accord }
         expires_at: { type: [string, 'null'] }
         legal_basis: { type: string, example: RGPD_CONSENT }
     ConsentementEtat:
@@ -1708,13 +1962,16 @@ components:
       type: object
       required: [user_id, country_iso]
       properties:
-        history_id: { type: string }
+        travel_id: { type: string }
         user_id: { type: string }
         country_iso: { type: string }
         declared_destination: { type: [string, 'null'] }
         declaration_time: { type: [string, 'null'] }
         arrival_detected_at: { type: [string, 'null'] }
-        detection_method: { type: [string, 'null'], description: 'AUTO (arrivée détectée) ou MANUAL' }
+        detection_method: { type: [string, 'null'], description: 'Signal décisif de l''arrivée (CELL_ID, MCC_MNC, WIFI, IP), ou MANUAL (déclaration)' }
+        confidence_score: { type: [integer, 'null'], description: Score de confiance de l'arrivée (0 à 100) }
+        departure_detected_at: { type: [string, 'null'], description: Départ du pays (retour détecté) }
+        was_predictive: { type: [boolean, 'null'], description: Voyage déclaré depuis une suggestion de la prédiction }
         created_at: { type: [string, 'null'] }
     PageHistorique:
       allOf:
@@ -1734,7 +1991,9 @@ components:
         total_numbers: { type: integer }
         allocated_count: { type: integer }
         status: { type: string }
-        reorder_status: { type: [string, 'null'], description: 'REORDER_REQUIRED, REORDER_PENDING ou REORDER_CONFIRMED' }
+        reorder_status: { type: [string, 'null'], description: 'NONE, REORDER_PENDING ou REORDER_CONFIRMED' }
+        alert_threshold_pct: { type: [integer, 'null'], description: Seuil d'alerte du pool (pourcentage d'occupation) }
+        reorder_quantity: { type: [integer, 'null'], description: Quantité minimale commandée }
         tauxOccupation: { type: string, example: 90.5% }
         tauxOccupationValeur: { type: number, example: 0.905 }
         numerosDisponibles: { type: integer }
@@ -1787,16 +2046,18 @@ components:
         alert_id: { type: string }
         profile_id: { type: [string, 'null'] }
         user_id: { type: string }
-        alert_type: { type: string, description: 'AMOUNT, FREQUENCY, LOCATION, DEVICE ou ML_DETECTION' }
+        alert_type: { type: string, description: 'AMOUNT, FREQUENCY, LOCATION ou DEVICE (triggered_by.origine : REGLE ou STATISTIQUE)' }
         anomaly_score: { type: number }
-        action_taken: { type: string, description: 'ALERT_ONLY ou SUSPEND_NUMBER' }
+        action_taken: { type: string, description: 'ALERT_ONLY, SUSPEND_NUMBER ou BLOCK_ACCOUNT' }
         triggered_by:
           type: [object, 'null']
           properties:
+            origine: { type: string, enum: [REGLE, STATISTIQUE], description: Règle déterministe ou score statistique }
             transaction_id: { type: [string, 'null'] }
             montant: { type: number, description: Montant équivalent en XAF }
             devise: { type: [string, 'null'] }
             pays: { type: [string, 'null'] }
+        resolved_at: { type: [string, 'null'], description: Date de traitement par le support (null si ouverte) }
         created_at: { type: [string, 'null'] }
     PageAlertes:
       allOf:

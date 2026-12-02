@@ -62,6 +62,8 @@ const provisionnerSansConcurrence = async (res, { userId, numberId, paysISO, pla
       return res.status(200).json({ message: 'Roaming UE gratuit : aucune eSIM locale nécessaire', esim: null })
     case 'AUCUN_PARTENAIRE':
       throw indisponible('eSIM non disponible pour ce pays (aucun partenaire actif)')
+    case 'ESIM_INDISPONIBLE':
+      throw indisponible('Aucune eSIM locale n\'est proposée dans ce pays pour le moment')
     default:
       throw new HttpError(502, 'Le provisioning a échoué chez tous les partenaires, réessayez plus tard', {}, { expose: true })
   }

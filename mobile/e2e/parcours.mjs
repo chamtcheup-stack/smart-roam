@@ -55,6 +55,15 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
       .find((el) => visible(el) && el.innerText && el.innerText.trim().includes(t)) || null
   }, { timeout: delai }, texte), `« ${texte} »`)
 
+  // Choix (puce) contenant ce texte, dans le groupe désigné par son libellé :
+  // le même pays peut figurer dans deux groupes du même écran.
+  const cliquerChoix = (groupe, texte) => cliquer((delai) => page.waitForFunction((g, t) => {
+    const conteneur = document.querySelector(`[aria-label="${g}"]`)
+    return conteneur
+      ? [...conteneur.querySelectorAll('[role="radio"]')].find((el) => el.getBoundingClientRect().width > 0 && el.innerText.includes(t)) || null
+      : null
+  }, { timeout: delai }, groupe, texte), `« ${texte} » dans « ${groupe} »`)
+
   // Élément désigné par son libellé d'accessibilité (aria-label).
   const cliquerLibelle = (libelle) => cliquer(
     (delai) => page.waitForSelector(`[aria-label="${libelle}"]`, { visible: true, timeout: delai }),
@@ -242,41 +251,54 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
   })
 
   // ── Nouvelle cliente ─────────────────────────────────────
-  await etape('Inscription complète : informations, code SMS puis PIN, compte enregistré en une fois', async () => {
+  await etape('Inscription complète : informations, forfait, code SMS puis PIN, compte enregistré en une fois', async () => {
     await page.evaluate(() => localStorage.removeItem('smartroam.session'))
     await ouvrir('/inscription')
     await attendreTexte('Pays de résidence')
     await page.type('input[aria-label="Prénom et nom"]', 'Aya N’Guessan')
     await page.type('input[aria-label="Numéro de téléphone"]', '+2250700000011')
-    await cliquerTexte('Côte d')
-    await cliquerTexte('Non-résident')
+    await cliquerChoix('Pays de résidence', 'Côte d')
+    await cliquerChoix('Statut de résidence', 'Étudiant')
+    await cliquerChoix('Pays où vous vivez actuellement', 'France')
+    await cliquerTexte('Utiliser mon numéro de téléphone')
     await capture('16-inscription-informations')
+    await cliquerTexte('Continuer')
+    await attendreTexte('Votre forfait')
+    await cliquerTexte('Smart Roam Plus')
+    await capture('17-inscription-forfait')
     await cliquerTexte('Recevoir le code par SMS')
     await attendreTexte('votre code est')
     await cliquerTexte('Continuer')
     await page.waitForSelector('input[aria-label="Nouveau PIN"]', { visible: true, timeout: DELAI_MS })
     await page.type('input[aria-label="Nouveau PIN"]', '7315')
     await page.type('input[aria-label="Confirmez le PIN"]', '7315')
-    await attendreTexte('Statut de résidence')
-    await capture('17-inscription-recapitulatif')
+    await attendreTexte('Pays de vie actuel')
+    await capture('18-inscription-recapitulatif')
     await cliquerTexte('Créer mon compte')
     await attendreTexte('Bonjour Aya')
 
-    // Côté serveur : compte complet, PIN compris, sans autre étape.
+    // Côté serveur : compte complet (toutes les colonnes déclarées), PIN compris.
     const connexion = await api('/api/auth/login', { methode: 'POST', corps: { phoneNumber: '+2250700000011', pin: '7315' } })
     verifier(connexion.statut === 200, `connexion de la nouvelle cliente : HTTP ${connexion.statut}`)
     const { user } = (await api(`/api/users/${connexion.json.user.user_id}`, { jeton: connexion.json.tokens.access_token })).json
-    verifier(
-      user.display_name === 'Aya N’Guessan' && user.residence_status === 'NON_RESIDENT' && user.home_orange_affiliate === 'Orange Côte d\'Ivoire',
-      `informations enregistrées : ${JSON.stringify(user)}`
-    )
+    const forfaits = (await api('/api/forfaits')).json.forfaits
+    const attendu = {
+      display_name: 'Aya N’Guessan',
+      residence_status: 'STUDENT_ABROAD',
+      current_residence_country: 'FR',
+      orange_money_account_id: '+2250700000011',
+      plan_id: forfaits.find((f) => f.nom === 'Smart Roam Plus').id,
+      home_orange_affiliate: 'Orange Côte d\'Ivoire'
+    }
+    const ecarts = Object.entries(attendu).filter(([champ, valeur]) => user[champ] !== valeur)
+    verifier(ecarts.length === 0, `informations enregistrées : ${JSON.stringify(ecarts.map(([champ]) => [champ, user[champ]]))}`)
   })
 
   await etape('Déconnexion par erreur : numéro retenu, retour avec le seul PIN', async () => {
     await ouvrir('/profil')
     await attendreTexte('Mes informations')
-    await attendreTexte('Orange Côte d')
-    await capture('18-profil-informations')
+    await attendreTexte('Smart Roam Plus')
+    await capture('19-profil-informations')
     await cliquerTexte('Se déconnecter')
     await attendreTexte('Créer un compte')
     await cliquerTexte('Se connecter')
@@ -284,7 +306,7 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
     const numero = await page.$eval('input[aria-label="Numéro de téléphone"]', (champ) => champ.value)
     verifier(numero.replace(/\s/g, '') === '+2250700000011', `numéro proposé : ${numero}`)
     await page.type('input[aria-label="Code PIN"]', '7315')
-    await capture('19-reconnexion-pin')
+    await capture('20-reconnexion-pin')
     await cliquerTexte('Se connecter')
     await attendreTexte('Bonjour Aya')
   })
