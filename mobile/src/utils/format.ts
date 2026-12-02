@@ -77,6 +77,16 @@ export const dateLocale = (decalageJours = 0): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
+// Durée lisible : 45 → « moins d'une minute », 900 → « 15 min », 5400 → « 1 h 30 ».
+export const formaterDuree = (secondes: number): string => {
+  if (secondes < 60) return 'moins d\'une minute'
+  const minutes = Math.ceil(secondes / 60)
+  if (minutes < 60) return `${minutes} min`
+  const heures = Math.floor(minutes / 60)
+  const reste = minutes % 60
+  return reste ? `${heures} h ${String(reste).padStart(2, '0')}` : `${heures} h`
+}
+
 // ── Montants ───────────────────────────────────────────────
 const SYMBOLES: Record<string, string> = { XAF: 'FCFA', XOF: 'F CFA', EUR: '€' }
 const DECIMALES: Record<string, number> = { XAF: 0, XOF: 0 }
@@ -110,6 +120,12 @@ export const statutVoyage = (statut: string): Libelle => ({
   COMPLETED: { texte: 'Terminé', ton: 'neutre' },
   CANCELLED: { texte: 'Annulé', ton: 'neutre' }
 } as Record<string, Libelle>)[statut] || { texte: statut, ton: 'neutre' }
+
+export const statutKYC = (statut: string | null | undefined): Libelle => ({
+  VERIFIED: { texte: 'Identité vérifiée', ton: 'succes' },
+  PENDING: { texte: 'Identité à vérifier', ton: 'alerte' },
+  REJECTED: { texte: 'Identité refusée', ton: 'danger' }
+} as Record<string, Libelle>)[statut || ''] || { texte: statut || '—', ton: 'neutre' }
 
 export const statutEsim = (statut: string): Libelle => ({
   ACTIVE: { texte: 'Active', ton: 'succes' },

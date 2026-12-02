@@ -226,5 +226,12 @@ describe('autorisations (IDOR et rôles)', () => {
     assert.equal((await app.appel('GET', `/api/users/${moi}`, depuis({ jeton: jetonSuppression }))).statut, 401)
     const admin = (await genererTokens({ userId: ADMIN_ID, role: 'ADMIN' })).access_token
     assert.equal((await app.appel('GET', `/api/users/${moi}`, depuis({ jeton: admin }))).statut, 404)
+
+    // Données personnelles anonymisées : le numéro peut servir à une nouvelle inscription.
+    const supprime = faux.tables.users.find((u) => u.user_id === moi)
+    assert.deepEqual([supprime.phone_number, supprime.pin_hash], [`supprime-${moi}`, null])
+    const reinscription = await app.appel('POST', '/api/users/register', depuis({ corps: { phoneNumber: TELEPHONE, countryResidence: 'CM' } }))
+    assert.equal(reinscription.statut, 201)
+    assert.notEqual(reinscription.json.user.user_id, moi)
   })
 })

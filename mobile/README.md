@@ -50,25 +50,29 @@ Navigateur : `npx expo start --web` ouvre l'application sur `http://localhost:80
 
 | Espace | Contenu |
 |---|---|
-| Accueil | Voyage en cours ou destination suggérée, numéros, détection d'arrivée |
-| Voyages | Déclaration (destination, dates), liste, annulation |
-| Numéros | Statut, règles de renvoi d'appels, profil miroir (nom, photo, consentement), eSIM |
+| Accueil | Voyage en cours ou destination suggérée (acceptation ou refus transmis au serveur), numéros, détection d'arrivée |
+| Voyages | Déclaration (destination, dates), liste, annulation, pays visités |
+| Numéros | Statut ; règles de renvoi d'appels (ajout, activation, ordre, suppression) ; profil miroir (partage du nom et de la photo par pays) ; eSIM |
 | Argent | Devis de change, confirmation par PIN, historique |
-| Profil | Nom affiché, consentements RGPD, changement de PIN, déconnexion, serveur |
+| Profil | Nom affiché, consentements RGPD, changement de PIN, déconnexion, serveur, suppression du compte (confirmée par PIN) |
 | Démo | Outils de simulation (mode démo uniquement) |
-| Support | Stocks de numéros, réapprovisionnement, alertes de fraude, levée de suspension (administrateurs) |
+| Support | Recherche d'un client par numéro, alertes de fraude récentes, stocks de numéros et réapprovisionnement (administrateurs) |
+| Fiche client | Verrouillage du compte (déblocage), vérification d'identité (KYC), numéros (levée de suspension), alertes du client ; consultation tracée |
 
 Création de compte et PIN oublié passent par un **code SMS**, affiché à l'écran en mode démo.
+
+Sans réseau, un bandeau prévient que les informations peuvent ne pas être à jour. Les requêtes reprennent seules au retour du réseau, et les données se rafraîchissent quand l'application revient au premier plan.
 
 ## Architecture
 
 ```
 src/app/          écrans (Expo Router : un fichier = une route)
-src/api/          client HTTP (renouvellement des jetons), appels de l'API, types, requêtes partagées
+src/api/          client HTTP (renouvellement des jetons), appels de l'API typés par le contrat, requêtes partagées
 src/session/      session (jetons dans le stockage sécurisé), adresse du serveur, mode démo
 src/composants/   confirmation par PIN, état du serveur, jauge de stock
 src/ui/           thème clair / sombre, composants d'interface
 src/utils/        formats (téléphones, dates, montants), règles du PIN, signaux réseau
+e2e/              parcours de bout en bout (navigateur piloté contre le serveur de démo)
 ```
 
 Sécurité :
@@ -77,13 +81,49 @@ Sécurité :
 - le jeton de confirmation par PIN reste en mémoire seulement, 4 minutes ;
 - un changement de compte vide le cache des données.
 
+## Contrat d'API
+
+La spécification `../docs/openapi.yaml` est la source unique du contrat entre l'API et l'application :
+
+- côté serveur, un test valide chaque réponse réelle contre elle ;
+- côté application, `src/api/schema.d.ts` en est généré. Ne modifiez pas ce fichier à la main.
+
+Le compilateur vérifie ensuite chaque appel de `src/api/services.ts` : chemin, méthode, paramètres d'URL, corps et type de la réponse. Les cas refusés sont démontrés dans `src/api/contrat.verifications.ts`.
+
+Après une modification de la spécification :
+
+```bash
+npm run types:api          # régénère src/api/schema.d.ts
+npm run typecheck          # signale chaque appel et chaque écran touchés
+```
+
 ## Vérifications
 
 ```bash
-npm run typecheck          # TypeScript strict
-npx expo lint              # ESLint (configuration Expo)
+npm run types:api:verifier # types à jour par rapport à la spécification
+npm run typecheck          # TypeScript strict, contrat d'API compris
+npm run lint               # ESLint (src/ et e2e/), aucune remarque tolérée
+npm test                   # tests unitaires : client HTTP, formats, règles du PIN
+npm run test:e2e           # parcours de bout en bout dans un navigateur
 npm run export:web         # construction complète (dossier dist/)
 ```
+
+Le parcours de bout en bout se lance seul, sans rien démarrer avant :
+
+- il exporte l'application web ;
+- il démarre le serveur de démo et l'application sur des ports libres ;
+- il pilote Chrome ou Edge au format téléphone et joue 17 étapes. Au programme : le voyage d'Awa, les renvois, un appel, le change, le mode hors connexion, le thème sombre et la suppression du compte. Puis le support traite la fraude de Moussa, et une nouvelle cliente s'inscrit ;
+- il vérifie chaque étape à l'écran et, si besoin, côté serveur.
+
+Les captures d'écran vont dans `e2e/captures/` (`echec.png` en cas d'échec). Trois réglages possibles :
+
+- `--sans-export` réutilise `dist/` ;
+- `--visible` affiche le navigateur ;
+- la variable `NAVIGATEUR` désigne un autre navigateur que celui détecté.
+
+Par exemple : `npm run test:e2e -- --sans-export --visible`.
+
+L'intégration continue (`../.github/workflows/tests-mobile.yml`) lance ces vérifications à chaque envoi et conserve les captures du parcours.
 
 ## Limites actuelles
 

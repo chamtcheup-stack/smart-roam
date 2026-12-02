@@ -202,6 +202,22 @@ describe('relecture : routes de l\'application mobile et corrections', () => {
     assert.deepEqual([refresh.statut, refresh.json.code], [401, 'REFRESH_INVALIDE'])
   })
 
+  test('suggestion acceptée après un refus : de nouveau proposée, acceptation tracée', async () => {
+    const jeton = await connecter('awa')
+    await app.appel('POST', '/api/prediction/feedback', { jeton, corps: { paysISO: 'FR', acceptee: false } })
+    assert.equal((await app.appel('POST', '/api/prediction/suggest', { jeton, corps: {} })).json.suggestion, null)
+    assert.equal((await app.appel('POST', '/api/prediction/feedback', { jeton, corps: { paysISO: 'FR', acceptee: true } })).statut, 200)
+    assert.equal((await app.appel('POST', '/api/prediction/suggest', { jeton, corps: {} })).json.suggestion.paysISO, 'FR')
+    assert.ok(requerir('src/demo/baseDemo').tables.audit_log.some((ligne) => ligne.action === 'SUGGESTION_ACCEPTEE_FR'))
+  })
+
+  test('règle de renvoi supprimée définitivement (désactiver = PUT isActive)', async () => {
+    const jeton = await connecter('moussa')
+    assert.equal((await app.appel('DELETE', `/api/forwarding/rules/${ID.regleMoussa}`, { jeton })).statut, 200)
+    assert.equal(requerir('src/demo/baseDemo').tables.forwarding_rule.some((regle) => regle.rule_id === ID.regleMoussa), false)
+    assert.equal((await app.appel('DELETE', `/api/forwarding/rules/${ID.regleMoussa}`, { jeton })).statut, 404)
+  })
+
   test('CORS : en-têtes utiles exposés aux applications web', async () => {
     const reponse = await fetch(`${app.base}/api/health`, { headers: { origin: 'http://localhost:8081' } })
     assert.equal(reponse.headers.get('access-control-allow-origin'), 'http://localhost:8081')
@@ -276,6 +292,51 @@ describe('vérification du numéro par SMS (OTP)', () => {
       NODE_ENV: 'production', DEMO_MODE: 'false', OTP_PROVIDER: 'aucun', JWT_SECRET: 'x'.repeat(48)
     })
     assert.match(sansFournisseur.stdout, /Aucun fournisseur SMS/)
+  })
+})
+
+describe('espace support : fiche client', () => {
+  before(async () => {
+    assert.equal((await app.appel('POST', '/api/demo/reinitialiser')).statut, 200)
+  })
+
+  test('recherche par numéro : réservée au support, tracée, comptes inconnus introuvables', async () => {
+    const support = await connecter('support')
+    const fiche = await app.appel('GET', '/api/users?telephone=%2B221770000002', { jeton: support })
+    assert.equal(fiche.statut, 200)
+    assert.deepEqual([fiche.json.user.user_id, fiche.json.user.display_name, fiche.json.verrouillage.bloque], [ID.moussa, 'Moussa Diop', false])
+    // « + » non encodé (devenu espace) : numéro normalisé quand même.
+    assert.equal((await app.appel('GET', '/api/users?telephone=+221770000002', { jeton: support })).json.user.user_id, ID.moussa)
+    assert.equal((await app.appel('GET', '/api/users?telephone=%2B221779999999', { jeton: support })).statut, 404)
+    assert.equal((await app.appel('GET', '/api/users', { jeton: support })).statut, 400)
+    assert.equal((await app.appel('GET', '/api/users?telephone=%2B221770000002', { jeton: await connecter('awa') })).statut, 403)
+    assert.ok(requerir('src/demo/baseDemo').tables.audit_log.some((l) => l.action === 'CONSULTATION_CLIENT' && l.user_id === ID.moussa))
+  })
+
+  test('verrouillage visible par le support puis levé ; jamais exposé au client lui-même', async () => {
+    const { telephone } = compte('moussa')
+    for (let essai = 0; essai < 5; essai++) {
+      await app.appel('POST', '/api/auth/login', { corps: { phoneNumber: telephone, pin: '0000' } })
+    }
+    const support = await connecter('support')
+    const verrouille = await app.appel('GET', `/api/users/${ID.moussa}`, { jeton: support })
+    assert.equal(verrouille.json.verrouillage.bloque, true)
+    assert.ok(verrouille.json.verrouillage.reessayerDansSecondes > 0)
+
+    const deblocage = await app.appel('POST', '/api/security/pin/unlock', { jeton: support, corps: { userId: ID.moussa } })
+    assert.deepEqual([deblocage.statut, deblocage.json.etaitVerrouille], [200, true])
+    assert.equal((await app.appel('GET', `/api/users/${ID.moussa}`, { jeton: support })).json.verrouillage.bloque, false)
+
+    const jetonMoussa = await connecter('moussa') // connexion de nouveau possible
+    assert.equal((await app.appel('GET', `/api/users/${ID.moussa}`, { jeton: jetonMoussa })).json.verrouillage, undefined)
+  })
+
+  test('statut d\'identité (KYC) modifiable par le support uniquement', async () => {
+    const support = await connecter('support')
+    const attente = await app.appel('PUT', `/api/users/${ID.moussa}/kyc`, { jeton: support, corps: { kycStatus: 'PENDING' } })
+    assert.deepEqual([attente.statut, attente.json.kyc_status], [200, 'PENDING'])
+    assert.equal((await app.appel('PUT', `/api/users/${ID.moussa}/kyc`, { jeton: support, corps: { kycStatus: 'VERIFIED' } })).json.kyc_status, 'VERIFIED')
+    assert.equal((await app.appel('PUT', `/api/users/${ID.moussa}/kyc`, { jeton: await connecter('moussa'), corps: { kycStatus: 'VERIFIED' } })).statut, 403)
   })
 })
 

@@ -38,7 +38,12 @@ export const useHistoriqueChange = () => {
   return useQuery({ queryKey: ['change', userId], queryFn: async () => (await api.historiqueChange(userId)).transactions, enabled: Boolean(userId) })
 }
 
-export const useSuggestion = (active: boolean) => useQuery({ queryKey: ['suggestion'], queryFn: api.suggestion, enabled: active, staleTime: 60_000 })
+export const useHistoriqueVoyages = () => {
+  const userId = useIdentifiant()
+  return useQuery({ queryKey: ['historique-voyages', userId], queryFn: async () => (await api.historiqueVoyages(userId)).historique, enabled: Boolean(userId) })
+}
+
+export const useSuggestion =(active: boolean) => useQuery({ queryKey: ['suggestion'], queryFn: api.suggestion, enabled: active, staleTime: 60_000 })
 
 // Après une action, toutes les données affichées sont rechargées.
 export const useActualiserTout = () => {

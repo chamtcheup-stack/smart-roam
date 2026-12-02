@@ -1,5 +1,4 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
@@ -29,8 +28,7 @@ export default function Demo () {
     mutationFn: api.reinitialiserDemo,
     onSuccess: async () => {
       oublierJetonSensible()
-      await deconnecter({ silencieux: true })
-      router.replace('/bienvenue')
+      await deconnecter({ silencieux: true, message: 'Démo réinitialisée : reconnectez-vous.' })
     }
   })
 

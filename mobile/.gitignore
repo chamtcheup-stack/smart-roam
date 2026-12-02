@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Parcours de bout en bout : captures d'écran générées
+e2e/captures/

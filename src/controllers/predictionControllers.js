@@ -6,7 +6,8 @@ const { introuvable } = require('../utils/http')
 const { donnees, paginer } = require('../utils/db')
 const {
   predictionPreAtterrissage,
-  enregistrerSuggestionRefusee
+  enregistrerSuggestionRefusee,
+  enregistrerSuggestionAcceptee
 } = require('../algorithms/algo06_predictionAtterrissage')
 
 const enPourcentage = (probabilite) => `${(probabilite * 100).toFixed(1)}%`
@@ -96,11 +97,11 @@ const enregistrerRetourSuggestion = async (req, res) => {
   const paysISO = v.paysISO(req.body.paysISO, 'paysISO')
   const acceptee = v.booleen(req.body.acceptee, 'acceptee')
 
-  if (!acceptee) await enregistrerSuggestionRefusee(userId, paysISO)
+  await (acceptee ? enregistrerSuggestionAcceptee(userId, paysISO) : enregistrerSuggestionRefusee(userId, paysISO))
 
   return res.status(200).json({
     message: acceptee
-      ? 'Suggestion acceptée : confirmez votre voyage avec POST /api/declarations/new'
+      ? 'Suggestion acceptée'
       : 'Suggestion refusée : cette destination ne sera pas reproposée pendant 7 jours',
     paysISO,
     acceptee

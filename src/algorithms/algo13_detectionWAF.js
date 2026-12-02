@@ -75,6 +75,7 @@ const obtenirEtat = (adresseIP, maintenant) => {
       seconde: 0,
       compteSeconde: 0,
       minute: 0,
+      premiereMinute: 0,
       compteMinute: 0,
       baselineMinute: 0,
       bloqueJusqua: 0,
@@ -100,6 +101,10 @@ const nettoyerEtats = (maintenant = Date.now()) => {
 setInterval(nettoyerEtats, 60 * 1000).unref()
 
 // Compteurs à la seconde et à la minute + moyenne mobile (EWMA) par minute.
+// La première minute observée est incomplète (la première requête peut
+// arriver à la 59e seconde) : elle n'entre pas dans la moyenne, sinon une
+// activité normale la minute suivante passerait pour un pic (×60 pour une
+// seule requête en fin de minute) et bloquerait l'adresse.
 const enregistrerRequete = (etat, maintenant) => {
   const seconde = Math.floor(maintenant / 1000)
   if (etat.seconde !== seconde) {
@@ -110,7 +115,8 @@ const enregistrerRequete = (etat, maintenant) => {
 
   const minute = Math.floor(maintenant / 60000)
   if (etat.minute !== minute) {
-    if (etat.minute !== 0) {
+    if (etat.minute === 0) etat.premiereMinute = minute
+    else if (etat.minute !== etat.premiereMinute) {
       const ecart = minute - etat.minute
       etat.baselineMinute = etat.baselineMinute === 0
         ? etat.compteMinute

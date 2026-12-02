@@ -1,12 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
-import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
-import { messageErreur } from '../../api/client'
+import { ErreurApi, messageErreur } from '../../api/client'
 import { useActualiserTout, useConsentements } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { Consentement } from '../../api/types'
-import { oublierJetonSensible } from '../../composants/ConfirmationPIN'
+import { ConfirmationPIN, jetonSensibleValide, oublierJetonSensible } from '../../composants/ConfirmationPIN'
 import { EtatServeur } from '../../composants/EtatServeur'
 import { useSession } from '../../session/SessionContext'
 import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Texte, Titre } from '../../ui/composants'
@@ -22,8 +21,7 @@ export default function Profil () {
   const seDeconnecter = async (partout: boolean) => {
     setSortie(partout ? 'partout' : 'session')
     oublierJetonSensible()
-    await deconnecter({ partout })
-    router.replace('/bienvenue')
+    await deconnecter({ partout }) // la garde de navigation mène à l'accueil
   }
 
   return (
@@ -49,9 +47,68 @@ export default function Profil () {
         <Bouton titre='Déconnecter tous mes appareils' variante='danger' chargement={sortie === 'partout'} surAppui={() => { void seDeconnecter(true) }} />
       </Carte>
 
+      <SuppressionCompte />
       <EtatServeur />
       <Texte petit secondaire centre>Smart Roam · version 1.0.0</Texte>
     </Ecran>
+  )
+}
+
+// Suppression du compte (RGPD, exigée par les stores) : confirmation par PIN.
+function SuppressionCompte () {
+  const { utilisateur, deconnecter } = useSession()
+  const [ouverte, setOuverte] = useState(false)
+  const [pinVisible, setPinVisible] = useState(false)
+  const suppression = useMutation({
+    mutationFn: (jeton: string) => api.supprimerCompte(utilisateur?.user_id || '', jeton),
+    onSuccess: async () => {
+      oublierJetonSensible()
+      // Sessions déjà fermées par le serveur ; la garde de navigation mène à l'accueil.
+      await deconnecter({ silencieux: true, message: 'Votre compte a été supprimé.' })
+    },
+    onError: (erreur) => {
+      // Autorisation expirée : nouvelle confirmation par PIN.
+      if (erreur instanceof ErreurApi && erreur.code === 'CONFIRMATION_PIN_REQUISE') {
+        oublierJetonSensible()
+        setPinVisible(true)
+      }
+    }
+  })
+
+  const supprimer = () => {
+    const jeton = jetonSensibleValide()
+    if (jeton) suppression.mutate(jeton)
+    else setPinVisible(true)
+  }
+
+  return (
+    <Carte>
+      <EnTeteCarte icone='trash-outline' titre='Supprimer mon compte' />
+      {!ouverte
+        ? <Bouton compact variante='danger' titre='Supprimer mon compte' surAppui={() => setOuverte(true)} />
+        : (
+          <>
+            <Texte>Votre compte sera fermé immédiatement :</Texte>
+            <Texte secondaire>• vous ne pourrez plus vous connecter et tous vos appareils seront déconnectés ;</Texte>
+            <Texte secondaire>• vos numéros locaux cesseront de recevoir des appels ;</Texte>
+            <Texte secondaire>• votre numéro de téléphone, votre nom et votre PIN seront effacés de votre profil.</Texte>
+            <Texte secondaire>Vous pourrez recréer un compte plus tard avec le même numéro.</Texte>
+            <Message texte={suppression.error && !(suppression.error instanceof ErreurApi && suppression.error.code === 'CONFIRMATION_PIN_REQUISE') ? messageErreur(suppression.error) : null} ton='danger' />
+            <Bouton variante='danger' icone='lock-closed' titre='Confirmer avec mon PIN' chargement={suppression.isPending} surAppui={supprimer} />
+            <Bouton variante='discret' titre='Annuler' surAppui={() => setOuverte(false)} />
+          </>
+          )}
+      <ConfirmationPIN
+        visible={pinVisible}
+        titre='Supprimer mon compte'
+        description='Cette action est définitive. Saisissez votre PIN pour confirmer.'
+        surAnnulation={() => setPinVisible(false)}
+        surConfirmation={(jeton) => {
+          setPinVisible(false)
+          suppression.mutate(jeton)
+        }}
+      />
+    </Carte>
   )
 }
 
@@ -131,8 +188,7 @@ function ChangementPin () {
     onSuccess: async () => {
       // Le serveur ferme toutes les sessions après un changement de PIN.
       oublierJetonSensible()
-      await deconnecter({ silencieux: true })
-      router.replace({ pathname: '/connexion', params: { message: 'PIN modifié : reconnectez-vous avec votre nouveau PIN.' } })
+      await deconnecter({ silencieux: true, message: 'PIN modifié : reconnectez-vous avec votre nouveau PIN.' })
     },
     onError: () => setAncien('')
   })

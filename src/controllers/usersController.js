@@ -16,6 +16,8 @@ const {
   ErreurBase
 } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
+const { verrouCompte, cleCompte } = require('../utils/verrouCompte')
+const { estPrivilegie } = require('../middlewares/auth')
 const { genererTokens, determinerRole, revoquerTousTokens } = require('../algorithms/algo10_zeroTrustJWT')
 const { resoudreRegionCloud } = require('../algorithms/algo14_cloisonnementSouverainete')
 const { synchroniserProfilMiroir } = require('../algorithms/algo18_synchronisationMiroir')
@@ -128,14 +130,37 @@ const inscrireUtilisateur = async (req, res) => {
 // ════════════════════════════════════════════
 // GET /api/users/:userId
 // ════════════════════════════════════════════
+// Fiche d'un compte. Vue par le support (ADMIN / SERVICE) : état du verrouillage
+// anti-force brute en plus, pour savoir s'il faut débloquer le compte.
+const ficheUtilisateur = (req, utilisateur) => ({
+  user: { ...profilPublic(utilisateur), role: determinerRole(utilisateur) },
+  ...(estPrivilegie(req.auth) ? { verrouillage: verrouCompte.etat(cleCompte(utilisateur.user_id)) } : {})
+})
+
 const getUtilisateur = async (req, res) => {
   const utilisateur = await chargerUtilisateurActif(req.params.userId)
   if (!utilisateur) throw introuvable('Utilisateur introuvable')
 
-  return res.status(200).json({
-    message: 'Utilisateur trouvé',
-    user: { ...profilPublic(utilisateur), role: determinerRole(utilisateur) }
-  })
+  return res.status(200).json({ message: 'Utilisateur trouvé', ...ficheUtilisateur(req, utilisateur) })
+}
+
+// ════════════════════════════════════════════
+// GET /api/users?telephone=   (ADMIN / SERVICE)
+// Recherche d'un client par numéro (avec ou sans « + ») : point d'entrée du
+// support. Les comptes supprimés (numéro anonymisé) ne sont pas trouvés.
+// Chaque consultation est tracée dans l'audit.
+// ════════════════════════════════════════════
+const rechercherUtilisateur = async (req, res) => {
+  const telephone = v.telephone(req.query.telephone, 'telephone')
+  const lignes = donnees(
+    await supabase.from('users').select('*').in('phone_number', v.variantesTelephone(telephone)).limit(5),
+    'recherche du client'
+  ) || []
+  const utilisateur = lignes.find((ligne) => !ligne.deleted_at)
+  if (!utilisateur) throw introuvable('Aucun client avec ce numéro')
+
+  void auditerRequete(req, { userId: utilisateur.user_id, entite: 'SUPPORT', action: 'CONSULTATION_CLIENT' })
+  return res.status(200).json({ message: 'Client trouvé', ...ficheUtilisateur(req, utilisateur) })
 }
 
 // ════════════════════════════════════════════
@@ -249,6 +274,18 @@ const supprimerUtilisateur = async (req, res) => {
     'suppression de l\'utilisateur'
   )
 
+  // Anonymisation (RGPD) : le numéro est libéré (une nouvelle inscription redevient
+  // possible), le PIN effacé. Colonnes optionnelles traitées à part : leur absence
+  // dans le schéma réel ne bloque pas la suppression.
+  await executerSansEchec(
+    supabase.from('users').update({ phone_number: `supprime-${userId}`, pin_hash: null, pin_salt: null }).eq('user_id', userId),
+    'anonymisation du compte supprimé'
+  )
+  await executerSansEchec(
+    supabase.from('users').update({ display_name: null, avatar_url: null }).eq('user_id', userId),
+    'effacement du nom et de la photo du compte supprimé'
+  )
+
   // Plus aucun appel routé vers un compte supprimé.
   await executerSansEchec(
     supabase.from('virtual_number').update({ status: 'PARKED' }).eq('user_id', userId).in('status', ['ACTIVE', 'AWAITING_ARRIVAL']),
@@ -265,6 +302,7 @@ const supprimerUtilisateur = async (req, res) => {
 module.exports = {
   inscrireUtilisateur,
   getUtilisateur,
+  rechercherUtilisateur,
   modifierProfil,
   mettreAJourKYC,
   getMesNumeros,

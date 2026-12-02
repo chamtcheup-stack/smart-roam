@@ -42,21 +42,43 @@ paths:
       summary: Message de bienvenue
       security: []
       responses:
-        '200': { description: Serveur opérationnel }
+        '200':
+          description: Serveur opérationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, mode]
+                properties:
+                  message: { type: string }
+                  mode: { type: string }
   /api/health:
     get:
       tags: [Supervision]
       summary: Liveness (le processus répond)
       security: []
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sante' }
   /api/ready:
     get:
       tags: [Supervision]
       summary: Readiness (la base répond)
       security: []
       responses:
-        '200': { description: Base joignable }
+        '200':
+          description: Base joignable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statut, base]
+                properties:
+                  statut: { type: string }
+                  base: { type: string }
         '503': { description: Base injoignable }
   /api/docs/openapi.yaml:
     get:
@@ -90,12 +112,7 @@ paths:
           description: Connexion réussie
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  message: { type: string }
-                  user: { $ref: '#/components/schemas/UtilisateurResume' }
-                  tokens: { $ref: '#/components/schemas/Jetons' }
+              schema: { $ref: '#/components/schemas/ReponseConnexion' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
@@ -120,7 +137,11 @@ paths:
                 phoneNumber: { type: string, example: '+237699123456' }
                 motif: { type: string, enum: [INSCRIPTION, PIN_OUBLIE] }
       responses:
-        '200': { description: 'Code envoyé : expireDansSecondes, renvoiPossibleDansSecondes (codeDemo en démo)' }
+        '200':
+          description: 'Code envoyé : expireDansSecondes, renvoiPossibleDansSecondes (codeDemo en démo)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseOtp' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '409': { $ref: '#/components/responses/Conflit' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
@@ -143,7 +164,11 @@ paths:
                 otpCode: { type: string, example: '482913' }
                 nouveauPin: { type: string, pattern: '^\d{4}$' }
       responses:
-        '200': { description: PIN réinitialisé }
+        '200':
+          description: PIN réinitialisé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '400': { description: 'Code incorrect (essaisRestants), expiré, ou PIN trop simple' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
   /api/auth/refresh:
@@ -166,10 +191,7 @@ paths:
           description: Nouveaux jetons
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  tokens: { $ref: '#/components/schemas/Jetons' }
+              schema: { $ref: '#/components/schemas/ReponseJetons' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
   /api/auth/logout:
     post:
@@ -183,14 +205,22 @@ paths:
               properties:
                 refreshToken: { type: string }
       responses:
-        '200': { description: Déconnexion effectuée }
+        '200':
+          description: Déconnexion effectuée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
   /api/auth/logout-all:
     post:
       tags: [Authentification]
       summary: Fermer toutes les sessions du compte
       responses:
-        '200': { description: Sessions fermées }
+        '200':
+          description: Sessions fermées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
 
   /api/users/register:
@@ -208,15 +238,32 @@ paths:
           description: Utilisateur créé
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  user: { $ref: '#/components/schemas/UtilisateurResume' }
-                  tokens: { $ref: '#/components/schemas/Jetons' }
+              schema: { $ref: '#/components/schemas/ReponseConnexion' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '409': { $ref: '#/components/responses/Conflit' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
   /api/users:
+    get:
+      tags: [Utilisateurs]
+      summary: Rechercher un client par numéro de téléphone (ADMIN / SERVICE)
+      description: |
+        Point d'entrée du support. Renvoie la fiche du client et l'état de son
+        verrouillage anti-force brute (bloque, reessayerDansSecondes, niveau).
+        Les comptes supprimés ne sont pas trouvés. Chaque consultation est tracée.
+      security:
+        - bearerAuth: []
+        - cleService: []
+      parameters:
+        - { name: telephone, in: query, required: true, schema: { type: string, example: '+221770000002' } }
+      responses:
+        '200':
+          description: 'Fiche du client : { user, verrouillage }'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FicheClient' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
     post:
       tags: [Utilisateurs]
       summary: Inscription (ancienne route, identique à /api/users/register)
@@ -228,15 +275,23 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/Inscription' }
       responses:
-        '201': { description: Utilisateur créé }
+        '201':
+          description: Utilisateur créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseConnexion' }
   /api/users/{userId}:
     parameters:
       - $ref: '#/components/parameters/UserIdChemin'
     get:
       tags: [Utilisateurs]
-      summary: Profil (liste blanche de champs) et rôle (USER / ADMIN)
+      summary: Profil (liste blanche de champs) et rôle ; pour ADMIN / SERVICE, état du verrouillage du compte
       responses:
-        '200': { description: Profil }
+        '200':
+          description: Profil
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FicheClient' }
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
     put:
@@ -252,7 +307,11 @@ paths:
               properties:
                 displayName: { type: string, minLength: 2, maxLength: 60, example: Awa Ngono }
       responses:
-        '200': { description: Profil mis à jour }
+        '200':
+          description: Profil mis à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseProfil' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '404': { $ref: '#/components/responses/Introuvable' }
         '503': { description: Colonne users.display_name absente de la base }
@@ -263,7 +322,11 @@ paths:
       security:
         - jetonSensible: []
       responses:
-        '200': { description: Compte supprimé }
+        '200':
+          description: Compte supprimé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/users/{userId}/numbers:
@@ -275,7 +338,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de numéros }
+        '200':
+          description: Page de numéros
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageNumeros' }
   /api/users/{userId}/kyc:
     put:
       tags: [Utilisateurs]
@@ -295,7 +362,11 @@ paths:
               properties:
                 kycStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
       responses:
-        '200': { description: Statut mis à jour }
+        '200':
+          description: Statut mis à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseKYC' }
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
 
@@ -316,7 +387,11 @@ paths:
                 pin: { type: string, pattern: '^\d{4}$' }
                 ancienPin: { type: string, pattern: '^\d{4}$' }
       responses:
-        '200': { description: PIN créé ou modifié }
+        '200':
+          description: PIN créé ou modifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '403': { $ref: '#/components/responses/Interdit' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
@@ -339,12 +414,7 @@ paths:
           description: Résultat de la vérification
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  valide: { type: boolean }
-                  tentativesRestantes: { type: integer }
-                  jetonSensible: { $ref: '#/components/schemas/JetonSensible' }
+              schema: { $ref: '#/components/schemas/VerificationPin' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
   /api/security/pin/unlock:
     post:
@@ -363,7 +433,11 @@ paths:
               properties:
                 userId: { type: string }
       responses:
-        '200': { description: Compte déverrouillé }
+        '200':
+          description: Compte déverrouillé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseDeblocage' }
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/security/waf/analyze:
@@ -396,7 +470,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: 'Page d''alertes ; disponible=false si la table fraud_alert n''existe pas' }
+        '200':
+          description: 'Page d''alertes ; disponible=false si la table fraud_alert n''existe pas'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageAlertes' }
         '403': { $ref: '#/components/responses/Interdit' }
   /api/security/numbers/{numberId}/reactivate:
     put:
@@ -412,7 +490,11 @@ paths:
       parameters:
         - { name: numberId, in: path, required: true, schema: { type: string } }
       responses:
-        '200': { description: Suspension levée }
+        '200':
+          description: Suspension levée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseReactivation' }
         '404': { $ref: '#/components/responses/Introuvable' }
         '409': { $ref: '#/components/responses/Conflit' }
 
@@ -435,8 +517,16 @@ paths:
                 dateDepart: { type: string, format: date }
                 dateRetour: { type: string, format: date }
       responses:
-        '201': { description: Déclaration créée }
-        '200': { description: Déclaration déjà active pour ce pays }
+        '201':
+          description: Déclaration créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseDeclaration' }
+        '200':
+          description: Déclaration déjà active pour ce pays
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseDeclaration' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '409': { $ref: '#/components/responses/Conflit' }
         '503': { $ref: '#/components/responses/Indisponible' }
@@ -449,7 +539,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de déclarations }
+        '200':
+          description: Page de déclarations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageDeclarations' }
   /api/declarations/{declarationId}/cancel:
     put:
       tags: [Déclarations]
@@ -457,7 +551,11 @@ paths:
       parameters:
         - { name: declarationId, in: path, required: true, schema: { type: string } }
       responses:
-        '200': { description: Déclaration annulée (ou déjà annulée) }
+        '200':
+          description: Déclaration annulée (ou déjà annulée)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseAnnulation' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '404': { $ref: '#/components/responses/Introuvable' }
 
@@ -479,7 +577,11 @@ paths:
                 cellIdConfirmation: { type: string }
                 paysIP: { type: string, example: FR }
       responses:
-        '200': { description: 'Décision : ARRIVEE_CONFIRMEE, RETOUR_DETECTE, ATTENTE_SIGNAL_SUPPLEMENTAIRE…' }
+        '200':
+          description: 'Décision : ARRIVEE_CONFIRMEE, RETOUR_DETECTE, ATTENTE_SIGNAL_SUPPLEMENTAIRE…'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultatArrivee' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
   /api/geolocalisation/ssid:
     post:
@@ -549,7 +651,11 @@ paths:
                 targetNumber: { type: string, description: Obligatoire pour FORWARD }
                 priority: { type: integer, minimum: 0, maximum: 1000 }
       responses:
-        '201': { description: Règle créée }
+        '201':
+          description: Règle créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseRegle' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/forwarding/rules/{id}:
@@ -566,7 +672,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de règles }
+        '200':
+          description: Page de règles
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageRegles' }
     put:
       tags: [Forwarding]
       summary: Modifier une règle (id = ruleId)
@@ -583,14 +693,22 @@ paths:
                 priority: { type: integer, minimum: 0, maximum: 1000 }
                 isActive: { type: boolean }
       responses:
-        '200': { description: Règle mise à jour }
+        '200':
+          description: Règle mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseRegle' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '404': { $ref: '#/components/responses/Introuvable' }
     delete:
       tags: [Forwarding]
-      summary: Désactiver une règle (id = ruleId)
+      summary: Supprimer définitivement une règle (id = ruleId ; désactiver = PUT isActive false)
       responses:
-        '200': { description: Règle désactivée }
+        '200':
+          description: Règle supprimée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/forwarding/evaluate:
     post:
@@ -633,8 +751,16 @@ paths:
                 paysISO: { type: string }
                 plan: { type: string, enum: [DAY, WEEK, MONTH] }
       responses:
-        '201': { description: eSIM provisionnée (ou mode BYOE) }
-        '200': { description: 'eSIM déjà active, ou roaming UE gratuit' }
+        '201':
+          description: eSIM provisionnée (ou mode BYOE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseEsim' }
+        '200':
+          description: 'eSIM déjà active, ou roaming UE gratuit'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseEsim' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '502': { description: Échec chez tous les partenaires }
         '503': { $ref: '#/components/responses/Indisponible' }
@@ -647,14 +773,22 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page d'eSIM }
+        '200':
+          description: Page d'eSIM
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageEsims' }
 
   /api/currency/corridors:
     get:
       tags: [Change]
       summary: Corridors de change ouverts
       responses:
-        '200': { description: Liste des corridors et disponibilité }
+        '200':
+          description: Liste des corridors et disponibilité
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeCorridors' }
   /api/currency/preview:
     post:
       tags: [Change]
@@ -665,7 +799,11 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/DemandeConversion' }
       responses:
-        '200': { description: Devis }
+        '200':
+          description: Devis
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Devis' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '503': { $ref: '#/components/responses/Indisponible' }
   /api/currency/confirm:
@@ -682,7 +820,11 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/DemandeConversion' }
       responses:
-        '201': { description: Transaction enregistrée }
+        '201':
+          description: Transaction enregistrée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseConversion' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '403': { description: Transaction bloquée par l'anti-fraude }
@@ -697,7 +839,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de transactions }
+        '200':
+          description: Page de transactions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageTransactions' }
 
   /api/mirror/sync:
     post:
@@ -714,7 +860,11 @@ paths:
                 userId: { type: string }
                 numberId: { type: string }
       responses:
-        '200': { description: Profil miroir synchronisé }
+        '200':
+          description: Profil miroir synchronisé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseSynchroMiroir' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/mirror/consent:
     post:
@@ -733,7 +883,11 @@ paths:
                 dataType: { type: string, enum: [PROFILE, LOCATION, TRANSACTION, AVATAR] }
                 isGranted: { type: boolean, default: true }
       responses:
-        '200': { description: Consentement enregistré }
+        '200':
+          description: Consentement enregistré
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseConsentement' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
   /api/mirror/{userId}:
     get:
@@ -744,7 +898,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de profils }
+        '200':
+          description: Page de profils
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageProfilsMiroir' }
   /api/mirror/consents/{userId}:
     get:
       tags: [Miroir]
@@ -754,7 +912,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de consentements }
+        '200':
+          description: Page de consentements
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageConsentements' }
 
   /api/pays:
     get:
@@ -762,14 +924,22 @@ paths:
       summary: Pays référencés (résidence, destinations où un numéro local est disponible)
       security: []
       responses:
-        '200': { description: 'Liste { code, nom, numerosDisponibles, zoneRoaming }' }
+        '200':
+          description: 'Liste { code, nom, numerosDisponibles, zoneRoaming }'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListePays' }
 
   /api/prediction/suggest:
     post:
       tags: [Prédiction]
       summary: Destination suggérée d'après l'historique
       responses:
-        '200': { description: Suggestion (ou raison de l'absence de suggestion) }
+        '200':
+          description: Suggestion (ou raison de l'absence de suggestion)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseSuggestion' }
   /api/prediction/feedback:
     post:
       tags: [Prédiction]
@@ -786,7 +956,11 @@ paths:
                 paysISO: { type: string }
                 acceptee: { type: boolean }
       responses:
-        '200': { description: Réponse enregistrée }
+        '200':
+          description: Réponse enregistrée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseRetourSuggestion' }
   /api/prediction/history/{userId}:
     get:
       tags: [Prédiction]
@@ -796,7 +970,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page d'historique }
+        '200':
+          description: Page d'historique
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageHistorique' }
 
   /api/stock/pools:
     get:
@@ -809,7 +987,11 @@ paths:
         - $ref: '#/components/parameters/Limite'
         - $ref: '#/components/parameters/Decalage'
       responses:
-        '200': { description: Page de pools }
+        '200':
+          description: Page de pools
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PagePools' }
   /api/stock/check:
     post:
       tags: [Stock]
@@ -827,7 +1009,11 @@ paths:
               properties:
                 paysISO: { type: string }
       responses:
-        '200': { description: Rapport d'analyse }
+        '200':
+          description: Rapport d'analyse
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ControleStock' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/stock/reorder/{poolId}:
     put:
@@ -848,7 +1034,11 @@ paths:
               properties:
                 quantite: { type: integer, minimum: 10000, maximum: 10000000 }
       responses:
-        '200': { description: Réapprovisionnement confirmé }
+        '200':
+          description: Réapprovisionnement confirmé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseLivraison' }
         '409': { $ref: '#/components/responses/Conflit' }
   /api/stock/jit/run:
     post:
@@ -858,7 +1048,11 @@ paths:
         - bearerAuth: []
         - cleService: []
       responses:
-        '200': { description: Rapport d'analyse }
+        '200':
+          description: Rapport d'analyse
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RapportJIT' }
 
   # ── Mode démo : routes présentes UNIQUEMENT si DEMO_MODE=true ──
   /api/demo:
@@ -867,14 +1061,22 @@ paths:
       summary: Comptes fictifs (avec leur PIN), outils de simulation et étapes du scénario
       security: []
       responses:
-        '200': { description: Informations du mode démo }
+        '200':
+          description: Informations du mode démo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InfoDemo' }
   /api/demo/etat:
     get:
       tags: [Démo]
       summary: Vue d'ensemble (voyages, numéros, stocks, derniers évènements d'audit)
       security: []
       responses:
-        '200': { description: État de la démonstration }
+        '200':
+          description: État de la démonstration
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatDemo' }
   /api/demo/signaux/{paysISO}:
     get:
       tags: [Démo]
@@ -884,7 +1086,11 @@ paths:
       parameters:
         - { name: paysISO, in: path, required: true, schema: { type: string, example: FR } }
       responses:
-        '200': { description: 'Signaux simulés (MCC/MNC, SSID, pays IP, Cell-ID)' }
+        '200':
+          description: 'Signaux simulés (MCC/MNC, SSID, pays IP, Cell-ID)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulationSignaux' }
         '404': { $ref: '#/components/responses/Introuvable' }
   /api/demo/appel-entrant:
     post:
@@ -902,7 +1108,11 @@ paths:
                 numeroAppelant: { type: string }
                 statutLigne: { type: string, enum: [LIBRE, OCCUPE, SANS_REPONSE] }
       responses:
-        '200': { description: 'Décision RING, VOICEMAIL, FORWARD ou REJECT, expliquée' }
+        '200':
+          description: 'Décision RING, VOICEMAIL, FORWARD ou REJECT, expliquée'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultatAppel' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '404': { $ref: '#/components/responses/Introuvable' }
@@ -912,7 +1122,11 @@ paths:
       summary: Exécuter immédiatement les tâches planifiées de maintenance
       security: []
       responses:
-        '200': { description: Rapport de maintenance }
+        '200':
+          description: Rapport de maintenance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RapportMaintenance' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
   /api/demo/reinitialiser:
     post:
@@ -921,7 +1135,11 @@ paths:
       description: Tous les jetons déjà émis deviennent invalides (reconnexion nécessaire).
       security: []
       responses:
-        '200': { description: Démo réinitialisée }
+        '200':
+          description: Démo réinitialisée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseReinitialisation' }
         '429': { $ref: '#/components/responses/TropDeRequetes' }
   /api/demo/avatars/{fichier}:
     get:
@@ -988,19 +1206,14 @@ components:
         expires_in: { type: integer, example: 900 }
         refresh_token: { type: string }
         refresh_expires_in: { type: integer, example: 604800 }
+      required: [token_type, access_token, expires_in, refresh_token, refresh_expires_in]
     JetonSensible:
       type: object
       properties:
         token_type: { type: string, example: Bearer }
         access_token: { type: string }
         expires_in: { type: integer, example: 300 }
-    UtilisateurResume:
-      type: object
-      properties:
-        user_id: { type: string }
-        phone_number: { type: string }
-        country_of_residence: { type: string }
-        kyc_status: { type: string }
+      required: [token_type, access_token, expires_in]
     Inscription:
       type: object
       required: [phoneNumber, countryResidence]
@@ -1020,6 +1233,672 @@ components:
         deviseSource: { type: string, example: XAF }
         deviseCible: { type: string, example: EUR }
         montant: { type: number, exclusiveMinimum: 0 }
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    Page:
+      type: object
+      description: Pagination des listes (?limit=, ?offset=).
+      required: [total, limit, offset]
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    Role: { type: string, enum: [USER, ADMIN] }
+    StatutKYC: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
+    Sante:
+      type: object
+      required: [statut, mode]
+      properties:
+        statut: { type: string, example: ok }
+        mode: { type: string, enum: [demo, reel], description: 'demo : données fictives en mémoire' }
+        uptimeSecondes: { type: integer }
+    Utilisateur:
+      type: object
+      description: Profil (liste blanche de champs). Les colonnes optionnelles absentes du schéma réel sont omises.
+      required: [user_id, phone_number, country_of_residence, kyc_status]
+      properties:
+        user_id: { type: string }
+        phone_number: { type: string }
+        country_of_residence: { type: string }
+        kyc_status: { $ref: '#/components/schemas/StatutKYC' }
+        kyc_verified_at: { type: [string, 'null'] }
+        display_name: { type: [string, 'null'] }
+        avatar_url: { type: [string, 'null'] }
+        home_orange_affiliate: { type: [string, 'null'] }
+        data_region: { type: [string, 'null'] }
+        plan_id: { type: [string, integer, 'null'] }
+        residence_status: { type: [string, 'null'] }
+        global_identity_status: { type: [string, 'null'] }
+        user_origin_type: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'] }
+        role: { $ref: '#/components/schemas/Role' }
+    ReponseConnexion:
+      type: object
+      required: [message, user, tokens]
+      properties:
+        message: { type: string }
+        user: { $ref: '#/components/schemas/Utilisateur' }
+        tokens: { $ref: '#/components/schemas/Jetons' }
+    ReponseJetons:
+      type: object
+      required: [message, tokens]
+      properties:
+        message: { type: string }
+        tokens: { $ref: '#/components/schemas/Jetons' }
+    ReponseOtp:
+      type: object
+      required: [message, expireDansSecondes, renvoiPossibleDansSecondes]
+      properties:
+        message: { type: string }
+        expireDansSecondes: { type: integer }
+        renvoiPossibleDansSecondes: { type: integer }
+        codeDemo: { type: string, description: Mode démo uniquement (aucun SMS envoyé) }
+    VerificationPin:
+      type: object
+      required: [valide, message]
+      properties:
+        valide: { type: boolean }
+        message: { type: string }
+        tentativesRestantes: { type: integer }
+        jetonSensible: { $ref: '#/components/schemas/JetonSensible' }
+    Verrouillage:
+      type: object
+      description: Verrouillage anti-force brute du compte (visible par le support uniquement).
+      required: [bloque, reessayerDansSecondes, niveau]
+      properties:
+        bloque: { type: boolean }
+        reessayerDansSecondes: { type: integer }
+        niveau: { type: integer }
+    FicheClient:
+      type: object
+      required: [message, user]
+      properties:
+        message: { type: string }
+        user: { $ref: '#/components/schemas/Utilisateur' }
+        verrouillage: { $ref: '#/components/schemas/Verrouillage' }
+    ReponseProfil:
+      type: object
+      required: [message, user, profilsMiroirSynchronises]
+      properties:
+        message: { type: string }
+        user: { $ref: '#/components/schemas/Utilisateur' }
+        profilsMiroirSynchronises: { type: integer }
+    ReponseKYC:
+      type: object
+      required: [message, user_id, kyc_status]
+      properties:
+        message: { type: string }
+        user_id: { type: string }
+        kyc_status: { $ref: '#/components/schemas/StatutKYC' }
+    ReponseDeblocage:
+      type: object
+      required: [message, etaitVerrouille]
+      properties:
+        message: { type: string }
+        etaitVerrouille: { type: boolean }
+    Pays:
+      type: object
+      required: [code, nom, numerosDisponibles, zoneRoaming]
+      properties:
+        code: { type: string, example: FR }
+        nom: { type: string, example: France }
+        numerosDisponibles: { type: boolean, description: Un numéro local peut être attribué dans ce pays }
+        zoneRoaming: { type: [string, 'null'], example: EU_FREE }
+    ListePays:
+      type: object
+      required: [pays, total]
+      properties:
+        pays: { type: array, items: { $ref: '#/components/schemas/Pays' } }
+        total: { type: integer }
+    StatutNumero: { type: string, enum: [AWAITING_ARRIVAL, ACTIVE, PARKED, SUSPENDED] }
+    NumeroVirtuel:
+      type: object
+      required: [number_id, user_id, did_number, country_iso, status]
+      properties:
+        number_id: { type: string }
+        user_id: { type: string }
+        did_number: { type: string, example: '+33639980007' }
+        country_iso: { type: string }
+        did_pool_id: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/StatutNumero' }
+        is_permanent_owner: { type: [boolean, 'null'] }
+        activated_at: { type: [string, 'null'] }
+        suspended_at: { type: [string, 'null'] }
+        mirror_display_name: { type: [string, 'null'] }
+        mirror_avatar_url: { type: [string, 'null'] }
+        mirror_synced_at: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'] }
+    PageNumeros:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [numeros]
+          properties:
+            message: { type: string }
+            numeros: { type: array, items: { $ref: '#/components/schemas/NumeroVirtuel' } }
+    ProfilMiroirNumero:
+      type: object
+      required: [number_id, did_number, country_iso, status]
+      properties:
+        number_id: { type: string }
+        did_number: { type: string }
+        country_iso: { type: string }
+        status: { $ref: '#/components/schemas/StatutNumero' }
+        mirror_display_name: { type: [string, 'null'] }
+        mirror_avatar_url: { type: [string, 'null'] }
+        mirror_synced_at: { type: [string, 'null'] }
+    PageProfilsMiroir:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [profils]
+          properties:
+            message: { type: string }
+            profils: { type: array, items: { $ref: '#/components/schemas/ProfilMiroirNumero' } }
+    ReponseReactivation:
+      type: object
+      required: [message, numero]
+      properties:
+        message: { type: string }
+        numero: { $ref: '#/components/schemas/NumeroVirtuel' }
+    StatutVoyage: { type: string, enum: [PENDING, CONFIRMED, COMPLETED, CANCELLED] }
+    Declaration:
+      type: object
+      required: [declaration_id, user_id, destination_country, departure_date, status, declaration_time]
+      properties:
+        declaration_id: { type: string }
+        user_id: { type: string }
+        destination_country: { type: string }
+        departure_date: { type: string, example: '2026-12-24' }
+        return_date: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/StatutVoyage' }
+        number_id: { type: [string, 'null'] }
+        vault_prepared: { type: [boolean, 'null'] }
+        has_own_esim: { type: [boolean, 'null'] }
+        declaration_time: { type: string }
+        arrival_confirmed_at: { type: [string, 'null'] }
+        return_confirmed_at: { type: [string, 'null'] }
+    PageDeclarations:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [declarations]
+          properties:
+            declarations: { type: array, items: { $ref: '#/components/schemas/Declaration' } }
+    ReponseDeclaration:
+      type: object
+      required: [message, declaration]
+      properties:
+        message: { type: string }
+        declaration: { $ref: '#/components/schemas/Declaration' }
+        numeroVirtuel: { $ref: '#/components/schemas/NumeroVirtuel' }
+        pays: { type: string, description: Nom du pays (nouvelle déclaration) }
+    ReponseAnnulation:
+      type: object
+      required: [message, declaration]
+      properties:
+        message: { type: string }
+        declaration: { $ref: '#/components/schemas/Declaration' }
+    SignauxBruts:
+      type: object
+      description: Signaux lus par le téléphone (au moins un).
+      properties:
+        mcc: { type: string, example: '208' }
+        mnc: { type: string, example: '01' }
+        ssid: { type: string, example: CDG_WIFI }
+        cellId: { type: string }
+        cellIdConfirmation: { type: string }
+        paysIP: { type: string, example: FR }
+    ResultatArrivee:
+      type: object
+      required: [message, decision, scoreConfiance]
+      properties:
+        message: { type: string }
+        decision:
+          type: string
+          enum: [SURVEILLANCE, ARRIVEE_CONFIRMEE, RETOUR_DETECTE, DEJA_SUR_PLACE, PAS_ENCORE_PARTI, ATTENTE_SIGNAL_SUPPLEMENTAIRE, ESCALE_IGNOREE, SCORE_INSUFFISANT]
+        scoreConfiance: { type: number }
+        raison: { type: string }
+        reessayerDansSecondes: { type: integer, description: 'ATTENTE_SIGNAL_SUPPLEMENTAIRE : renvoyer les signaux après ce délai' }
+        numerosActives: { type: integer }
+        numerosParkes: { type: integer }
+        paysDestination: { type: string }
+        paysOrigine: { type: [string, 'null'] }
+        paysDetecte: { type: [string, 'null'] }
+        statutVoyage: { $ref: '#/components/schemas/StatutVoyage' }
+        signaux: { type: object, description: Signaux décodés retenus pour la décision }
+    Condition: { type: string, enum: [ALWAYS, BUSY, NO_ANSWER, NEVER] }
+    ActionRenvoi: { type: string, enum: [FORWARD, VOICEMAIL, REJECT, RING] }
+    RegleRenvoi:
+      type: object
+      required: [rule_id, user_id, trigger_condition, action, priority, is_active]
+      properties:
+        rule_id: { type: string }
+        user_id: { type: string }
+        number_id: { type: [string, 'null'], description: 'null : règle valable pour tous les numéros' }
+        trigger_condition: { $ref: '#/components/schemas/Condition' }
+        action: { $ref: '#/components/schemas/ActionRenvoi' }
+        target_number: { type: [string, 'null'] }
+        priority: { type: integer, description: Ordre d'évaluation (croissant) }
+        is_active: { type: boolean }
+    PageRegles:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [regles]
+          properties:
+            message: { type: string }
+            regles: { type: array, items: { $ref: '#/components/schemas/RegleRenvoi' } }
+    ReponseRegle:
+      type: object
+      required: [message, regle]
+      properties:
+        message: { type: string }
+        regle: { $ref: '#/components/schemas/RegleRenvoi' }
+    Esim:
+      type: object
+      required: [number_id, country_iso, plan_type, status]
+      properties:
+        esim_id: { type: string }
+        user_id: { type: string }
+        number_id: { type: string }
+        iccid: { type: [string, 'null'], description: 'null pour une eSIM personnelle (BYOE)' }
+        provider_id: { type: [string, 'null'] }
+        country_iso: { type: string }
+        plan_type: { type: string, example: WEEK, description: 'DAY, WEEK, MONTH ou BYOE' }
+        data_quota_mb: { type: [number, 'null'] }
+        data_used_mb: { type: [number, 'null'] }
+        status: { type: string, example: ACTIVE }
+        activated_at: { type: [string, 'null'] }
+        expire_le: { type: [string, 'null'], description: Échéance calculée du forfait (null sans échéance) }
+    PageEsims:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [esims]
+          properties:
+            esims: { type: array, items: { $ref: '#/components/schemas/Esim' } }
+    ReponseEsim:
+      type: object
+      required: [message, esim]
+      properties:
+        message: { type: string }
+        esim:
+          oneOf:
+            - $ref: '#/components/schemas/Esim'
+            - type: 'null'
+          description: 'null : roaming UE gratuit, aucune eSIM nécessaire'
+        partenaire: { type: string }
+        plan: { type: string }
+    Corridor:
+      type: object
+      required: [deviseSource, deviseCible, disponible]
+      properties:
+        deviseSource: { type: string }
+        deviseCible: { type: string }
+        disponible: { type: boolean, description: false si le circuit breaker est déclenché }
+    ListeCorridors:
+      type: object
+      required: [corridors, total]
+      properties:
+        corridors: { type: array, items: { $ref: '#/components/schemas/Corridor' } }
+        total: { type: integer }
+    Devis:
+      type: object
+      required: [message, deviseSource, deviseCible, montantSource, tauxChange, sourceTaux, montantBrut, tauxCommission, commission, montantNet, montantEquivalentXAF]
+      properties:
+        message: { type: string }
+        deviseSource: { type: string }
+        deviseCible: { type: string }
+        montantSource: { type: number }
+        tauxChange: { type: number }
+        sourceTaux: { type: string, example: PARITE_FIXE }
+        montantBrut: { type: number }
+        tauxCommission: { type: number }
+        commission: { type: number }
+        montantNet: { type: number }
+        montantEquivalentXAF: { type: number }
+    Transaction:
+      type: object
+      required: [transaction_id, source_currency, target_currency, source_amount, gross_amount, commission_amount, net_amount, exchange_rate, status, created_at]
+      properties:
+        transaction_id: { type: string }
+        user_id: { type: string }
+        source_currency: { type: string }
+        target_currency: { type: string }
+        source_amount: { type: number }
+        gross_amount: { type: number }
+        commission_amount: { type: number }
+        net_amount: { type: number }
+        exchange_rate: { type: number }
+        rate_source: { type: [string, 'null'] }
+        rate_timestamp: { type: [string, 'null'] }
+        status: { type: string }
+        created_at: { type: string }
+    PageTransactions:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [transactions]
+          properties:
+            transactions: { type: array, items: { $ref: '#/components/schemas/Transaction' } }
+    ReponseConversion:
+      type: object
+      required: [message, transaction, controleFraude]
+      properties:
+        message: { type: string }
+        transaction: { $ref: '#/components/schemas/Transaction' }
+        controleFraude:
+          type: object
+          required: [statut]
+          properties:
+            statut: { type: string, enum: [NORMAL, ALERTE] }
+    Consentement:
+      type: object
+      required: [destination_country, data_type, is_granted, granted_at, legal_basis]
+      properties:
+        consent_id: { type: string }
+        user_id: { type: string }
+        destination_country: { type: string }
+        data_type: { type: string, enum: [PROFILE, AVATAR, LOCATION, TRANSACTION] }
+        is_granted: { type: boolean }
+        granted_at: { type: string }
+        expires_at: { type: [string, 'null'] }
+        legal_basis: { type: string, example: RGPD_CONSENT }
+    ConsentementEtat:
+      allOf:
+        - $ref: '#/components/schemas/Consentement'
+        - type: object
+          required: [etat]
+          properties:
+            etat: { type: string, enum: [ACCORDE, REFUSE, EXPIRE] }
+    PageConsentements:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [consentements]
+          properties:
+            consentements: { type: array, items: { $ref: '#/components/schemas/ConsentementEtat' } }
+    ReponseConsentement:
+      type: object
+      required: [message, consentement]
+      properties:
+        message: { type: string }
+        consentement: { $ref: '#/components/schemas/Consentement' }
+    ProfilMiroir:
+      type: object
+      required: [display_name, avatar_url, kyc_badge, home_affiliate]
+      properties:
+        display_name: { type: string }
+        avatar_url: { type: [string, 'null'] }
+        kyc_badge: { type: string, enum: [KYC_VERIFIE, AUCUN] }
+        home_affiliate: { type: [string, 'null'] }
+    ReponseSynchroMiroir:
+      type: object
+      required: [message, numero, profilMiroir, nomAutorise, avatarAutorise, badgeKYC]
+      properties:
+        message: { type: string }
+        numero: { $ref: '#/components/schemas/NumeroVirtuel' }
+        profilMiroir: { $ref: '#/components/schemas/ProfilMiroir' }
+        nomAutorise: { type: boolean }
+        avatarAutorise: { type: boolean }
+        badgeKYC: { type: string }
+    Suggestion:
+      type: object
+      required: [paysISO, nomPays, probabilite, probabiliteValeur, nbVoyages, scores]
+      properties:
+        paysISO: { type: string }
+        nomPays: { type: string }
+        probabilite: { type: string, example: 77.5% }
+        probabiliteValeur: { type: number, example: 0.775 }
+        nbVoyages: { type: integer }
+        scores:
+          type: object
+          required: [frequence, saison, jourSemaine]
+          properties:
+            frequence: { type: number }
+            saison: { type: number }
+            jourSemaine: { type: number }
+    ReponseSuggestion:
+      type: object
+      required: [message, suggestion, totalVoyages]
+      properties:
+        message: { type: string }
+        suggestion:
+          oneOf:
+            - $ref: '#/components/schemas/Suggestion'
+            - type: 'null'
+        totalVoyages: { type: integer }
+        minimumRequis: { type: integer }
+        probabilite: { type: string }
+        instruction: { type: string }
+    ReponseRetourSuggestion:
+      type: object
+      required: [message, paysISO, acceptee]
+      properties:
+        message: { type: string }
+        paysISO: { type: string }
+        acceptee: { type: boolean }
+    VoyageHistorique:
+      type: object
+      required: [user_id, country_iso]
+      properties:
+        history_id: { type: string }
+        user_id: { type: string }
+        country_iso: { type: string }
+        declared_destination: { type: [string, 'null'] }
+        declaration_time: { type: [string, 'null'] }
+        arrival_detected_at: { type: [string, 'null'] }
+        detection_method: { type: [string, 'null'], description: 'AUTO (arrivée détectée) ou MANUAL' }
+        created_at: { type: [string, 'null'] }
+    PageHistorique:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [historique]
+          properties:
+            historique: { type: array, items: { $ref: '#/components/schemas/VoyageHistorique' } }
+    Pool:
+      type: object
+      required: [pool_id, country_iso, total_numbers, allocated_count, status, tauxOccupation, tauxOccupationValeur, numerosDisponibles]
+      properties:
+        pool_id: { type: string }
+        country_iso: { type: string }
+        range_start: { type: [string, 'null'] }
+        range_end: { type: [string, 'null'] }
+        total_numbers: { type: integer }
+        allocated_count: { type: integer }
+        status: { type: string }
+        reorder_status: { type: [string, 'null'], description: 'REORDER_REQUIRED, REORDER_PENDING ou REORDER_CONFIRMED' }
+        tauxOccupation: { type: string, example: 90.5% }
+        tauxOccupationValeur: { type: number, example: 0.905 }
+        numerosDisponibles: { type: integer }
+    PagePools:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [pools]
+          properties:
+            message: { type: string }
+            pools: { type: array, items: { $ref: '#/components/schemas/Pool' } }
+    LigneJIT:
+      type: object
+      required: [poolId, pays, action]
+      properties:
+        poolId: { type: string }
+        pays: { type: string }
+        action: { type: string, description: 'OK, COMMANDE_PASSEE, COMMANDE_DEJA_EN_COURS, AUCUN_PARTENAIRE, ECHEC_COMMANDE ou ERREUR' }
+        tauxOccupation: { type: number }
+        joursAvantEpuisement: { type: [integer, 'null'] }
+        quantite: { type: integer }
+        partenaire: { type: string }
+    RapportJIT:
+      type: object
+      required: [message, commandes, rapport]
+      properties:
+        message: { type: string }
+        commandes: { type: integer }
+        rapport: { type: array, items: { $ref: '#/components/schemas/LigneJIT' } }
+    ControleStock:
+      type: object
+      required: [message, paysISO, alerteRequise, pools]
+      properties:
+        message: { type: string }
+        paysISO: { type: string }
+        alerteRequise: { type: boolean }
+        pools: { type: array, items: { $ref: '#/components/schemas/LigneJIT' } }
+    ReponseLivraison:
+      type: object
+      required: [message, pool, numerosAjoutes, nouveauTotal]
+      properties:
+        message: { type: string }
+        pool: { $ref: '#/components/schemas/Pool' }
+        numerosAjoutes: { type: integer }
+        nouveauTotal: { type: integer }
+    AlerteFraude:
+      type: object
+      required: [user_id, alert_type, anomaly_score, action_taken]
+      properties:
+        alert_id: { type: string }
+        profile_id: { type: [string, 'null'] }
+        user_id: { type: string }
+        alert_type: { type: string, description: 'AMOUNT, FREQUENCY, LOCATION, DEVICE ou ML_DETECTION' }
+        anomaly_score: { type: number }
+        action_taken: { type: string, description: 'ALERT_ONLY ou SUSPEND_NUMBER' }
+        triggered_by:
+          type: [object, 'null']
+          properties:
+            transaction_id: { type: [string, 'null'] }
+            montant: { type: number, description: Montant équivalent en XAF }
+            devise: { type: [string, 'null'] }
+            pays: { type: [string, 'null'] }
+        created_at: { type: [string, 'null'] }
+    PageAlertes:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [alertes, disponible]
+          properties:
+            alertes: { type: array, items: { $ref: '#/components/schemas/AlerteFraude' } }
+            disponible: { type: boolean, description: false si la table fraud_alert n'existe pas }
+    CompteDemo:
+      type: object
+      required: [cle, nom, telephone, pin, role, pays, presentation, couleur, deviceId, avatar]
+      properties:
+        cle: { type: string }
+        nom: { type: string }
+        telephone: { type: string }
+        pin: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        pays: { type: string }
+        presentation: { type: string }
+        couleur: { type: string }
+        deviceId: { type: string }
+        avatar: { type: string, description: Chemin de l'avatar SVG }
+    EtapeScenario:
+      type: object
+      required: [id, titre, contexte]
+      properties:
+        id: { type: string }
+        titre: { type: string }
+        contexte: { type: string }
+    InfoDemo:
+      type: object
+      required: [mode, message, comptes, numeros, paysSimules, scenario]
+      properties:
+        mode: { type: string, enum: [demo] }
+        message: { type: string }
+        comptes: { type: array, items: { $ref: '#/components/schemas/CompteDemo' } }
+        numeros: { type: object, additionalProperties: { type: string } }
+        paysSimules: { type: array, items: { type: string } }
+        scenario: { type: array, items: { $ref: '#/components/schemas/EtapeScenario' } }
+        outils: { type: object, additionalProperties: { type: string } }
+    SimulationSignaux:
+      type: object
+      required: [message, paysISO, lieu, operateur, signaux]
+      properties:
+        message: { type: string }
+        paysISO: { type: string }
+        lieu: { type: string }
+        operateur: { type: string }
+        signaux: { $ref: '#/components/schemas/SignauxBruts' }
+        utilisation: { type: string }
+    ResultatAppel:
+      type: object
+      required: [message, numeroAppele, statutNumero, numeroAppelant, statutLigne, decision, destination, codeSIP, raison]
+      properties:
+        message: { type: string }
+        numeroAppele: { type: string }
+        statutNumero: { $ref: '#/components/schemas/StatutNumero' }
+        numeroAppelant: { type: string }
+        statutLigne: { type: string, enum: [LIBRE, OCCUPE, SANS_REPONSE] }
+        decision: { $ref: '#/components/schemas/ActionRenvoi' }
+        destination: { type: [string, 'null'] }
+        codeSIP: { type: string, example: 302 Moved Temporarily }
+        raison: { type: string }
+        regle:
+          oneOf:
+            - $ref: '#/components/schemas/RegleRenvoi'
+            - type: 'null'
+    RapportMaintenance:
+      type: object
+      required: [message, rapport]
+      properties:
+        message: { type: string }
+        rapport:
+          type: object
+          required: [voyages, esimExpirees, sessionsPurgees]
+          properties:
+            voyages:
+              type: [object, 'null']
+              properties:
+                voyagesTermines: { type: integer }
+                voyagesAnnules: { type: integer }
+                numerosParkes: { type: integer }
+            esimExpirees: { type: [integer, 'null'] }
+            sessionsPurgees: { type: [integer, 'null'] }
+    EtatDemo:
+      type: object
+      required: [mode, reinitialiseeLe, utilisateurs, voyages, numeros, esimActives, transactions, alertesFraude, stocks, evenementsAudit, derniersEvenements]
+      properties:
+        mode: { type: string, enum: [demo] }
+        reinitialiseeLe: { type: [string, 'null'] }
+        utilisateurs: { type: integer }
+        voyages: { type: object, additionalProperties: { type: integer }, description: Nombre de voyages par statut }
+        numeros: { type: object, additionalProperties: { type: integer }, description: Nombre de numéros par statut }
+        esimActives: { type: integer }
+        transactions: { type: integer }
+        alertesFraude: { type: integer }
+        stocks:
+          type: array
+          items:
+            type: object
+            required: [pays, occupation, disponibles, reapprovisionnement]
+            properties:
+              pays: { type: string }
+              occupation: { type: string, example: 90.5 % }
+              disponibles: { type: integer }
+              reapprovisionnement: { type: [string, 'null'] }
+        evenementsAudit: { type: integer }
+        derniersEvenements:
+          type: array
+          items:
+            type: object
+            required: [entite, action, acteur, le]
+            properties:
+              entite: { type: string }
+              action: { type: string }
+              acteur: { type: string }
+              le: { type: [string, 'null'] }
+    ReponseReinitialisation:
+      type: object
+      required: [message, reinitialiseeLe]
+      properties:
+        message: { type: string }
+        reinitialiseeLe: { type: string }
   responses:
     RequeteInvalide:
       description: Entrée invalide

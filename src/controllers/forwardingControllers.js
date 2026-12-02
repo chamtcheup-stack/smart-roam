@@ -188,23 +188,24 @@ const evaluerAppel = async (req, res) => {
 }
 
 // ════════════════════════════════════════════
-// DELETE /api/forwarding/rules/:ruleId  (désactivation)
+// DELETE /api/forwarding/rules/:ruleId  (suppression définitive)
 // ════════════════════════════════════════════
+// Suppression définitive (la désactivation passe par PUT { isActive: false }).
 const supprimerRegle = async (req, res) => {
   const ruleId = v.identifiant(req.params.ruleId, 'ruleId')
 
   const regles = donnees(
     await supabase
       .from('forwarding_rule')
-      .update({ is_active: false })
+      .delete()
       .eq('rule_id', ruleId)
       .select('rule_id, user_id'),
-    'désactivation de la règle'
+    'suppression de la règle'
   ) || []
   if (regles.length === 0) throw introuvable('Règle introuvable')
   invaliderCacheRegles(regles[0].user_id)
 
-  return res.status(200).json({ message: 'Règle désactivée avec succès' })
+  return res.status(200).json({ message: 'Règle supprimée' })
 }
 
 module.exports = {

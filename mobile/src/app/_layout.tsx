@@ -3,8 +3,12 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
 import { ErreurApi } from '../api/client'
+import { BandeauHorsLigne } from '../composants/BandeauHorsLigne'
+import { installerConnectivite } from '../session/connectivite'
 import { SessionProvider, useSession } from '../session/SessionContext'
 import { useTheme } from '../ui/theme'
+
+installerConnectivite()
 
 // Pas de nouvel essai sur une erreur 4xx (droits, validation, session).
 const creerClientRequetes = () => new QueryClient({
@@ -46,9 +50,11 @@ function Navigation () {
         <Stack.Screen name='(app)' options={{ headerShown: false }} />
         <Stack.Screen name='(auth)' options={{ headerShown: false }} />
         <Stack.Screen name='numero/[numberId]' options={{ title: 'Mon numéro' }} />
+        <Stack.Screen name='client/[userId]' options={{ title: 'Fiche client' }} />
         <Stack.Screen name='voyage-nouveau' options={{ title: 'Déclarer un voyage', presentation: 'modal' }} />
         <Stack.Screen name='serveur' options={{ title: 'Adresse du serveur', presentation: 'modal' }} />
       </Stack>
+      <BandeauHorsLigne />
     </>
   )
 }

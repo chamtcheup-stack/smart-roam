@@ -23,4 +23,4 @@ const contraintesUniques = {
   session: ['refresh_token_hash']
 }
 
-module.exports = creerBaseMemoire({}, { schemas, contraintesUniques, journaliser: false })
+module.exports = creerBaseMemoire({}, { schemas, contraintesUniques, journaliser: false, valeursParDefaut: true })

@@ -63,8 +63,25 @@ function SectionRenvois ({ numero }: { numero: NumeroVirtuel }) {
   const [action, setAction] = useState<ActionRenvoi>('VOICEMAIL')
   const [cible, setCible] = useState('')
 
-  const reglesDuNumero = (regles.data || []).filter((r) => r.number_id === numero.number_id || r.number_id === null)
+  // Ordre d'évaluation du moteur de renvoi : priorité croissante.
+  const reglesDuNumero = (regles.data || [])
+    .filter((r) => r.number_id === numero.number_id || r.number_id === null)
+    .sort((a, b) => a.priority - b.priority)
   const cibleE164 = normaliserTelephone(cible)
+
+  // Monter / descendre une règle : priorités renumérotées 1…n dans le nouvel
+  // ordre, seules les règles dont la priorité change sont envoyées.
+  const deplacement = useMutation({
+    mutationFn: async ({ index, sens }: { index: number; sens: -1 | 1 }) => {
+      const nouvelOrdre = [...reglesDuNumero]
+      const autre = index + sens
+      ;[nouvelOrdre[index], nouvelOrdre[autre]] = [nouvelOrdre[autre], nouvelOrdre[index]]
+      for (const [position, regle] of nouvelOrdre.entries()) {
+        if (regle.priority !== position + 1) await api.modifierRegle(regle.rule_id, { priority: position + 1 })
+      }
+    },
+    onSettled: () => { void actualiserTout() }
+  })
   const ajout = useMutation({
     mutationFn: () => api.creerRegle({
       numberId: numero.number_id,
@@ -85,7 +102,17 @@ function SectionRenvois ({ numero }: { numero: NumeroVirtuel }) {
       <Texte petit secondaire>Les règles s’appliquent dans l’ordre ; sans règle applicable, votre téléphone sonne.</Texte>
       {regles.isPending ? <Chargement /> : null}
       {reglesDuNumero.length === 0 && regles.isSuccess ? <Texte secondaire>Aucune règle : tous les appels font sonner votre téléphone.</Texte> : null}
-      {reglesDuNumero.map((regle) => <LigneRegle key={regle.rule_id} regle={regle} />)}
+      {reglesDuNumero.map((regle, index) => (
+        <LigneRegle
+          key={regle.rule_id}
+          regle={regle}
+          rang={index + 1}
+          surMonter={index > 0 ? () => deplacement.mutate({ index, sens: -1 }) : undefined}
+          surDescendre={index < reglesDuNumero.length - 1 ? () => deplacement.mutate({ index, sens: 1 }) : undefined}
+          deplacementEnCours={deplacement.isPending}
+        />
+      ))}
+      <Message texte={deplacement.error ? messageErreur(deplacement.error) : null} ton='danger' />
       <Separateur />
       <Texte gras>Nouvelle règle</Texte>
       <Puces<Condition>
@@ -109,21 +136,49 @@ function SectionRenvois ({ numero }: { numero: NumeroVirtuel }) {
   )
 }
 
-function LigneRegle ({ regle }: { regle: RegleRenvoi }) {
+function LigneRegle ({ regle, rang, surMonter, surDescendre, deplacementEnCours }: {
+  regle: RegleRenvoi
+  rang: number
+  surMonter?: () => void
+  surDescendre?: () => void
+  deplacementEnCours: boolean
+}) {
   const actualiserTout = useActualiserTout()
+  const [confirmerSuppression, setConfirmerSuppression] = useState(false)
   const bascule = useMutation({
     mutationFn: () => api.modifierRegle(regle.rule_id, { isActive: !regle.is_active }),
     onSuccess: () => { void actualiserTout() }
   })
+  const suppression = useMutation({
+    mutationFn: () => api.supprimerRegle(regle.rule_id),
+    onSuccess: () => { void actualiserTout() }
+  })
+  const erreur = bascule.error || suppression.error
   return (
-    <View style={{ gap: espace.xs, opacity: regle.is_active ? 1 : 0.55 }}>
-      <Texte gras>{libelleCondition[regle.trigger_condition] || regle.trigger_condition} → {libelleAction[regle.action] || regle.action}</Texte>
-      {regle.target_number ? <Texte petit secondaire>Vers {formaterTelephone(regle.target_number)}</Texte> : null}
+    <View style={{ gap: espace.xs }}>
+      <View style={{ opacity: regle.is_active ? 1 : 0.55, gap: espace.xs }}>
+        <Texte gras>{rang}. {libelleCondition[regle.trigger_condition] || regle.trigger_condition} → {libelleAction[regle.action] || regle.action}</Texte>
+        {regle.target_number ? <Texte petit secondaire>Vers {formaterTelephone(regle.target_number)}</Texte> : null}
+      </View>
       <Rangee>
         <Badge texte={regle.is_active ? 'Active' : 'Désactivée'} ton={regle.is_active ? 'succes' : 'neutre'} />
         <Bouton compact variante='discret' titre={regle.is_active ? 'Désactiver' : 'Réactiver'} chargement={bascule.isPending} surAppui={() => bascule.mutate()} />
       </Rangee>
-      <Message texte={bascule.error ? messageErreur(bascule.error) : null} ton='danger' />
+      {confirmerSuppression
+        ? (
+          <Rangee>
+            <Bouton compact variante='danger' titre='Confirmer la suppression' chargement={suppression.isPending} surAppui={() => suppression.mutate()} />
+            <Bouton compact variante='discret' titre='Annuler' surAppui={() => setConfirmerSuppression(false)} />
+          </Rangee>
+          )
+        : (
+          <Rangee>
+            {surMonter ? <Bouton compact variante='secondaire' icone='arrow-up' titre='Monter' desactive={deplacementEnCours} surAppui={surMonter} /> : null}
+            {surDescendre ? <Bouton compact variante='secondaire' icone='arrow-down' titre='Descendre' desactive={deplacementEnCours} surAppui={surDescendre} /> : null}
+            <Bouton compact variante='danger' icone='trash-outline' titre='Supprimer' surAppui={() => setConfirmerSuppression(true)} />
+          </Rangee>
+          )}
+      <Message texte={erreur ? messageErreur(erreur) : null} ton='danger' />
     </View>
   )
 }
@@ -163,29 +218,41 @@ function SectionAppelDemo ({ numero }: { numero: NumeroVirtuel }) {
 function SectionMiroir ({ numero }: { numero: NumeroVirtuel }) {
   const consentements = useConsentements()
   const actualiserTout = useActualiserTout()
-  const photoAutorisee = (consentements.data || []).some((c) => c.destination_country === numero.country_iso && c.data_type === 'AVATAR' && c.etat === 'ACCORDE')
+  const consentementDe = (type: string) => (consentements.data || []).find((c) => c.destination_country === numero.country_iso && c.data_type === type)
+  // Nom : partagé par défaut (nécessaire au service) tant qu'il n'est pas refusé.
+  // Photo : jamais partagée sans accord explicite.
+  const consentementNom = consentementDe('PROFILE')
+  const nomPartage = consentementNom?.etat !== 'REFUSE'
+  const photoAutorisee = consentementDe('AVATAR')?.etat === 'ACCORDE'
+
   const synchronisation = useMutation({ mutationFn: () => api.synchroniserMiroir(numero.number_id), onSuccess: () => { void actualiserTout() } })
-  const photo = useMutation({
-    mutationFn: async () => {
-      await api.changerConsentement(numero.country_iso, 'AVATAR', !photoAutorisee)
+  const partage = useMutation({
+    mutationFn: async ({ type, accorde }: { type: 'PROFILE' | 'AVATAR'; accorde: boolean }) => {
+      await api.changerConsentement(numero.country_iso, type, accorde)
       return api.synchroniserMiroir(numero.number_id)
     },
     onSuccess: () => { void actualiserTout() }
   })
-  const profil = synchronisation.data?.profilMiroir || photo.data?.profilMiroir
+  const profil = partage.data?.profilMiroir || synchronisation.data?.profilMiroir
+  const typeEnCours = partage.isPending ? partage.variables?.type : null
+  const libelleNom = !nomPartage
+    ? 'Masqué (« Utilisateur Orange »)'
+    : !consentementNom || consentementNom.legal_basis === 'CONTRACTUAL' ? 'Partagé (nécessaire au service)' : 'Partagé (votre accord)'
 
   return (
     <Carte>
       <EnTeteCarte icone='person-outline' titre='Profil miroir' />
       <Texte petit secondaire>Ce que voient vos correspondants en {nomPays(numero.country_iso)} quand vous les appelez depuis ce numéro.</Texte>
       <Ligne libelle='Nom affiché' valeur={profil?.display_name || numero.mirror_display_name || 'Non synchronisé'} />
-      <Ligne libelle='Photo' valeur={photoAutorisee ? 'Autorisée' : 'Non partagée'} />
+      <Ligne libelle='Votre nom' valeur={libelleNom} />
+      <Ligne libelle='Photo' valeur={photoAutorisee ? 'Partagée (votre accord)' : 'Non partagée'} />
       {profil ? <Ligne libelle='Badge' valeur={profil.kyc_badge === 'KYC_VERIFIE' ? 'Identité vérifiée' : 'Aucun'} /> : null}
       {numero.mirror_synced_at ? <Texte petit secondaire>Dernière synchronisation : {formaterDate(numero.mirror_synced_at)}</Texte> : null}
-      <Message texte={(synchronisation.error || photo.error) ? messageErreur(synchronisation.error || photo.error) : null} ton='danger' />
+      <Message texte={(synchronisation.error || partage.error) ? messageErreur(synchronisation.error || partage.error) : null} ton='danger' />
       <Rangee>
         <Bouton compact titre='Synchroniser' icone='sync' chargement={synchronisation.isPending} surAppui={() => synchronisation.mutate()} />
-        <Bouton compact variante='secondaire' titre={photoAutorisee ? 'Retirer ma photo' : 'Partager ma photo'} chargement={photo.isPending} surAppui={() => photo.mutate()} />
+        <Bouton compact variante='secondaire' titre={nomPartage ? 'Masquer mon nom' : 'Partager mon nom'} chargement={typeEnCours === 'PROFILE'} desactive={partage.isPending} surAppui={() => partage.mutate({ type: 'PROFILE', accorde: !nomPartage })} />
+        <Bouton compact variante='secondaire' titre={photoAutorisee ? 'Retirer ma photo' : 'Partager ma photo'} chargement={typeEnCours === 'AVATAR'} desactive={partage.isPending} surAppui={() => partage.mutate({ type: 'AVATAR', accorde: !photoAutorisee })} />
       </Rangee>
     </Carte>
   )

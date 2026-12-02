@@ -4,6 +4,7 @@ const express = require('express')
 const {
   inscrireUtilisateur,
   getUtilisateur,
+  rechercherUtilisateur,
   modifierProfil,
   mettreAJourKYC,
   getMesNumeros,
@@ -35,6 +36,8 @@ router.post('/', limiteurInscription, inscrireUtilisateur) // compatibilité ave
 // ── Authentifié ──────────────────────────────────────────────
 router.use(authentifier)
 
+// Support : recherche d'un client par numéro de téléphone.
+router.get('/', exigerRole(ROLES.ADMIN, ROLES.SERVICE), rechercherUtilisateur)
 router.get('/:userId', exigerProprietaireParam('userId'), getUtilisateur)
 router.put('/:userId', exigerProprietaireParam('userId'), modifierProfil)
 router.get('/:userId/numbers', exigerProprietaireParam('userId'), getMesNumeros)

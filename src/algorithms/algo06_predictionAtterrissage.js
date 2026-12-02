@@ -141,6 +141,18 @@ const enregistrerSuggestionRefusee = async (userId, paysISO, maintenant = new Da
   })
 }
 
+// Suggestion acceptée (voyage déclaré depuis la suggestion) : un refus antérieur
+// pour ce pays est levé ; l'acceptation est tracée (mesure de la justesse des prédictions).
+const enregistrerSuggestionAcceptee = async (userId, paysISO) => {
+  suggestionsRefusees.delete(`${userId}:${paysISO}`)
+  return journaliserAudit({
+    userId,
+    entite: 'PREDICTION',
+    action: `SUGGESTION_ACCEPTEE_${paysISO}`,
+    acteur: 'USER'
+  })
+}
+
 // ── Traitement principal ────────────────────────────────────
 const predictionPreAtterrissage = async (userId, { paysOrigine = null, maintenant = new Date() } = {}) => {
   const historique = await recupererHistoriqueVoyage(userId, MOIS_HISTORIQUE, maintenant)
@@ -176,6 +188,7 @@ module.exports = {
   scorerDestinations,
   recupererHistoriqueVoyage,
   enregistrerSuggestionRefusee,
+  enregistrerSuggestionAcceptee,
   estRefuseeRecemment,
   reinitialiserSuggestionsRefusees: () => suggestionsRefusees.clear(),
   predictionPreAtterrissage

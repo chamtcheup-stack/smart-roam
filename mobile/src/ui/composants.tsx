@@ -245,7 +245,7 @@ export function ChampCode ({ libelle, valeur, surChangement, longueur = 4, masqu
 export function Badge ({ texte, ton = 'neutre' }: { texte: string; ton?: Ton }) {
   const { tons } = useTheme()
   return (
-    <View style={{ alignSelf: 'flex-start', backgroundColor: tons[ton].fond, borderRadius: rayon.plein, paddingHorizontal: espace.m, paddingVertical: 3 }}>
+    <View style={{ alignSelf: 'center', backgroundColor: tons[ton].fond, borderRadius: rayon.plein, paddingHorizontal: espace.m, paddingVertical: 3 }}>
       <Text style={{ color: tons[ton].texte, fontSize: taille.petite, fontWeight: '700' }}>{texte}</Text>
     </View>
   )

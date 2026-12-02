@@ -66,7 +66,9 @@ const vers = (valeur) => (valeur instanceof Date ? valeur.toISOString() : valeur
 // contraintesUniques : { table: [colonnes] } → violation = erreur 23505.
 // journaliser : conserve la trace des requêtes (tests) ; désactivé en démo
 // (un serveur de démonstration ne doit pas accumuler de mémoire).
-const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schemas = {}, journaliser = true } = {}) => {
+// valeursParDefaut : les lignes chargées par reinitialiser() reçoivent, comme
+// dans PostgreSQL, leur clé primaire et leur date de création si elles manquent.
+const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schemas = {}, journaliser = true, valeursParDefaut = false } = {}) => {
   const tables = {}
   const erreursForcees = new Map()
   const journal = []
@@ -317,7 +319,17 @@ const creerBaseMemoire = (tablesInitiales = {}, { contraintesUniques = {}, schem
     // réinitialisation du mode démo.
     reinitialiser: (nouvellesTables = {}) => {
       for (const nom of Object.keys(tables)) delete tables[nom]
-      for (const [nom, lignes] of Object.entries(structuredClone(nouvellesTables))) tables[nom] = lignes
+      for (const [nom, lignes] of Object.entries(structuredClone(nouvellesTables))) {
+        if (valeursParDefaut) {
+          const cle = CLES_PRIMAIRES[nom] || 'id'
+          const avecDate = !schemas[nom] || schemas[nom].includes('created_at')
+          for (const ligne of lignes) {
+            if (ligne[cle] === undefined) ligne[cle] = crypto.randomUUID()
+            if (avecDate && ligne.created_at === undefined) ligne.created_at = new Date().toISOString()
+          }
+        }
+        tables[nom] = lignes
+      }
       erreursForcees.clear()
       journal.length = 0
     }

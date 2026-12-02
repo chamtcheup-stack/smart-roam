@@ -1,0 +1,59 @@
+name: Tests application mobile
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  verifications:
+    name: Contrat d'API, types, lint et tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      # Types de l'API à jour par rapport à docs/openapi.yaml (sinon : npm run types:api)
+      - run: npm run types:api:verifier
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+
+  parcours:
+    name: Parcours de bout en bout (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - name: Dépendances du serveur de démo
+        working-directory: .
+        run: npm ci
+      - run: npm ci
+      # Export web, serveur de démo et application sur des ports libres, Chrome du runner piloté.
+      - name: Parcours
+        run: npm run test:e2e
+        env:
+          NAVIGATEUR: /usr/bin/google-chrome
+      - name: Captures d'écran du parcours
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures-parcours
+          path: mobile/e2e/captures
+          if-no-files-found: ignore

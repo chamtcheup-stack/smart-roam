@@ -2,10 +2,10 @@ import { useMutation } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { messageErreur } from '../../api/client'
-import { useActualiserTout, useDeclarations, useNumeros } from '../../api/requetes'
+import { useActualiserTout, useDeclarations, useHistoriqueVoyages, useNumeros } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { Declaration } from '../../api/types'
-import { Badge, Bouton, Carte, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
+import { Badge, Bouton, Carte, Chargement, ElementListe, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { drapeau, formaterDate, formaterTelephone, nomPays, statutVoyage } from '../../utils/format'
 
 export default function Voyages () {
@@ -29,7 +29,30 @@ export default function Voyages () {
         ? <EtatVide icone='airplane-outline' texte="Aucun voyage pour l'instant. Déclarez le prochain : votre numéro local sera prêt avant le départ." />
         : null}
       {(declarations.data || []).map((declaration) => <CarteVoyage key={declaration.declaration_id} declaration={declaration} />)}
+      <PaysVisites />
     </Ecran>
+  )
+}
+
+// Historique des pays visités : c'est sur lui que s'appuie la suggestion de destination.
+function PaysVisites () {
+  const historique = useHistoriqueVoyages()
+  return (
+    <Carte>
+      <EnTeteCarte icone='time-outline' titre='Pays visités' />
+      <Texte petit secondaire>Ces voyages servent à vous suggérer votre prochaine destination.</Texte>
+      {historique.isPending ? <Chargement /> : null}
+      <Message texte={historique.error ? messageErreur(historique.error) : null} ton='danger' />
+      {historique.isSuccess && historique.data.length === 0 ? <EtatVide icone='earth-outline' texte='Aucun voyage enregistré pour le moment.' /> : null}
+      {(historique.data || []).map((voyage, index) => (
+        <ElementListe
+          key={voyage.history_id || `${voyage.country_iso}-${index}`}
+          titre={`${drapeau(voyage.country_iso)} ${nomPays(voyage.country_iso)}`}
+          sousTitre={voyage.arrival_detected_at ? `Arrivée le ${formaterDate(voyage.arrival_detected_at)}` : `Déclaré le ${formaterDate(voyage.declaration_time)}`}
+          droite={<Badge texte={voyage.arrival_detected_at ? 'Arrivée détectée' : 'Déclaré'} ton={voyage.arrival_detected_at ? 'succes' : 'neutre'} />}
+        />
+      ))}
+    </Carte>
   )
 }
 

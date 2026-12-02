@@ -18,7 +18,7 @@ const ATOUTS: { icone: NomIcone; texte: string }[] = [
 
 export default function Bienvenue () {
   const { couleurs } = useTheme()
-  const { mode, infoDemo, connecter } = useSession()
+  const { mode, infoDemo, connecter, messageAccueil } = useSession()
   const [connexionEnCours, setConnexionEnCours] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -44,6 +44,8 @@ export default function Bienvenue () {
         <Titre>Smart Roam</Titre>
         <Texte secondaire centre>Restez joignable partout, comme chez vous.</Texte>
       </View>
+
+      <Message texte={messageAccueil} ton='succes' />
 
       <Carte>
         {ATOUTS.map((atout) => (

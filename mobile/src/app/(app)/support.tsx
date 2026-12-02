@@ -1,29 +1,23 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
-import { messageErreur } from '../../api/client'
+import { ErreurApi, messageErreur } from '../../api/client'
 import { api } from '../../api/services'
 import type { AlerteFraude, Pool } from '../../api/types'
 import { JaugeStock } from '../../composants/JaugeStock'
 import { useSession } from '../../session/SessionContext'
-import { Badge, Bouton, Carte, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Separateur, Texte, Titre } from '../../ui/composants'
+import { Badge, Bouton, Carte, Champ, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Separateur, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
-import { drapeau, formaterDateHeure, formaterMontant, formaterNombre, formaterTelephone, statutNumero } from '../../utils/format'
+import { drapeau, formaterDateHeure, formaterMontant, formaterNombre, normaliserTelephone, telephoneValide } from '../../utils/format'
+import { ACTIONS_ALERTE, TYPES_ALERTE } from '../../utils/fraude'
 
-const TYPES_ALERTE: Record<string, string> = {
-  AMOUNT: 'Montant inhabituel',
-  FREQUENCY: 'Fréquence anormale',
-  LOCATION: 'Pays inhabituel',
-  DEVICE: 'Nouvel appareil',
-  ML_DETECTION: 'Comportement atypique'
-}
-const ACTIONS_ALERTE: Record<string, string> = { SUSPEND_NUMBER: 'Numéro suspendu', ALERT_ONLY: 'Alerte silencieuse' }
 const LIVRAISON_STANDARD = 10_000
 
 export default function Support () {
   const { estAdmin } = useSession()
   const pools = useQuery({ queryKey: ['pools'], queryFn: async () => (await api.pools()).pools, enabled: estAdmin })
-  const alertes = useQuery({ queryKey: ['alertes'], queryFn: api.alertesFraude, enabled: estAdmin })
+  const alertes = useQuery({ queryKey: ['alertes'], queryFn: () => api.alertesFraude(), enabled: estAdmin })
   const analyse = useMutation({ mutationFn: api.lancerJIT, onSuccess: () => { void pools.refetch() } })
 
   if (!estAdmin) return <Ecran><Message texte='Espace réservé au support Orange.' ton='info' /></Ecran>
@@ -31,6 +25,17 @@ export default function Support () {
   return (
     <Ecran surActualiser={() => { void pools.refetch(); void alertes.refetch() }} actualisation={pools.isRefetching || alertes.isRefetching}>
       <Titre>Espace support</Titre>
+
+      <RechercheClient />
+
+      <Carte>
+        <EnTeteCarte icone='warning-outline' titre='Alertes de fraude récentes' />
+        {alertes.isPending ? <Chargement /> : null}
+        <Message texte={alertes.error ? messageErreur(alertes.error) : null} ton='danger' />
+        {alertes.data && !alertes.data.disponible ? <Message texte='Table des alertes absente de la base : alertes journalisées uniquement.' ton='info' /> : null}
+        {alertes.isSuccess && alertes.data.alertes.length === 0 ? <EtatVide icone='shield-checkmark-outline' texte='Aucune alerte.' /> : null}
+        {(alertes.data?.alertes || []).map((alerte, index) => <LigneAlerte key={alerte.alert_id || index} alerte={alerte} />)}
+      </Carte>
 
       <Carte>
         <EnTeteCarte icone='layers-outline' titre='Stocks de numéros' />
@@ -49,16 +54,47 @@ export default function Support () {
           : null}
         <Message texte={analyse.error ? messageErreur(analyse.error) : null} ton='danger' />
       </Carte>
-
-      <Carte>
-        <EnTeteCarte icone='warning-outline' titre='Alertes de fraude' />
-        {alertes.isPending ? <Chargement /> : null}
-        <Message texte={alertes.error ? messageErreur(alertes.error) : null} ton='danger' />
-        {alertes.data && !alertes.data.disponible ? <Message texte="Table des alertes absente de la base : alertes journalisées uniquement." ton='info' /> : null}
-        {alertes.isSuccess && alertes.data.alertes.length === 0 ? <EtatVide icone='shield-checkmark-outline' texte='Aucune alerte.' /> : null}
-        {(alertes.data?.alertes || []).map((alerte, index) => <LigneAlerte key={alerte.alert_id || index} alerte={alerte} />)}
-      </Carte>
     </Ecran>
+  )
+}
+
+// Point d'entrée du support : le numéro donné par le client au téléphone.
+function RechercheClient () {
+  const { mode, infoDemo } = useSession()
+  const [telephone, setTelephone] = useState('')
+  const numero = normaliserTelephone(telephone)
+  const recherche = useMutation({
+    mutationFn: () => api.rechercherClient(numero),
+    onSuccess: (fiche) => router.push(`/client/${fiche.user.user_id}`)
+  })
+  const introuvable = recherche.error instanceof ErreurApi && recherche.error.statut === 404
+  const exemples = mode === 'demo' ? (infoDemo?.comptes || []).filter((compte) => compte.role === 'USER') : []
+
+  return (
+    <Carte accent>
+      <EnTeteCarte icone='search-outline' titre='Rechercher un client' />
+      <Champ
+        libelle='Numéro de téléphone du client'
+        value={telephone}
+        onChangeText={setTelephone}
+        keyboardType='phone-pad'
+        placeholder='+221 77 000 00 02'
+        erreur={telephone && !telephoneValide(numero) ? 'Format international attendu' : null}
+      />
+      {exemples.length > 0
+        ? (
+          <Rangee>
+            <Texte petit secondaire>Démo :</Texte>
+            {exemples.map((compte) => (
+              <Bouton key={compte.cle} compact variante='discret' titre={compte.nom} surAppui={() => setTelephone(compte.telephone)} />
+            ))}
+          </Rangee>
+          )
+        : null}
+      <Message texte={introuvable ? 'Aucun client avec ce numéro (ou compte supprimé).' : recherche.error ? messageErreur(recherche.error) : null} ton={introuvable ? 'alerte' : 'danger'} />
+      <Bouton titre='Ouvrir la fiche' icone='person-outline' chargement={recherche.isPending} desactive={!telephoneValide(numero)} surAppui={() => recherche.mutate()} />
+      <Texte petit secondaire>Chaque consultation de fiche est tracée dans le journal d’audit.</Texte>
+    </Carte>
   )
 }
 
@@ -70,7 +106,7 @@ function LignePool ({ pool }: { pool: Pool }) {
       <JaugeStock
         pays={statut.country_iso}
         pourcentage={statut.tauxOccupationValeur * 100}
-        reapprovisionnement={statut.reorder_status}
+        reapprovisionnement={statut.reorder_status ?? null}
         detail={`${formaterNombre(statut.numerosDisponibles, 0)} numéros libres sur ${formaterNombre(statut.total_numbers, 0)}`}
       />
       {statut.reorder_status === 'REORDER_PENDING'
@@ -82,11 +118,7 @@ function LignePool ({ pool }: { pool: Pool }) {
 }
 
 function LigneAlerte ({ alerte }: { alerte: AlerteFraude }) {
-  const [ouverte, setOuverte] = useState(false)
-  const numeros = useQuery({ queryKey: ['numeros-client', alerte.user_id], queryFn: async () => (await api.numerosDe(alerte.user_id)).numeros, enabled: ouverte })
-  const reactivation = useMutation({ mutationFn: api.reactiverNumero, onSuccess: () => { void numeros.refetch() } })
   const declencheur = alerte.triggered_by
-
   return (
     <View style={{ gap: espace.xs, paddingVertical: espace.xs }}>
       <Rangee>
@@ -99,25 +131,7 @@ function LigneAlerte ({ alerte }: { alerte: AlerteFraude }) {
         {declencheur?.pays ? ` · ${drapeau(declencheur.pays)} ${declencheur.pays}` : ''}
         {alerte.created_at ? ` · ${formaterDateHeure(alerte.created_at)}` : ''}
       </Texte>
-      {!ouverte
-        ? <Bouton compact variante='discret' titre='Voir les numéros du client' surAppui={() => setOuverte(true)} />
-        : (
-          <>
-            {numeros.isPending ? <Chargement /> : null}
-            {(numeros.data || []).map((numero) => (
-              <Rangee key={numero.number_id}>
-                <Texte>{drapeau(numero.country_iso)} {formaterTelephone(numero.did_number)}</Texte>
-                <Badge {...statutNumero(numero.status)} />
-                {numero.status === 'SUSPENDED'
-                  ? <Bouton compact titre='Lever la suspension' chargement={reactivation.isPending} surAppui={() => reactivation.mutate(numero.number_id)} />
-                  : null}
-              </Rangee>
-            ))}
-            <Texte petit secondaire>Levez une suspension seulement après avoir vérifié l’identité du titulaire.</Texte>
-          </>
-          )}
-      <Message texte={reactivation.data ? `${reactivation.data.message} : ${statutNumero(reactivation.data.numero.status).texte.toLowerCase()}` : null} ton='succes' />
-      <Message texte={reactivation.error ? messageErreur(reactivation.error) : null} ton='danger' />
+      <Bouton compact variante='secondaire' icone='person-outline' titre='Ouvrir la fiche du client' surAppui={() => router.push(`/client/${alerte.user_id}`)} />
     </View>
   )
 }

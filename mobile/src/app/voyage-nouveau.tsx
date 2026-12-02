@@ -17,7 +17,8 @@ const decaler = (date: string, jours: number) => {
 
 export default function NouveauVoyage () {
   const { session } = useSession()
-  const parametres = useLocalSearchParams<{ pays?: string }>()
+  // pays : destination préremplie ; suggestion : pays proposé par la prédiction (algo 06)
+  const parametres = useLocalSearchParams<{ pays?: string; suggestion?: string }>()
   const pays = usePays()
   const actualiserTout = useActualiserTout()
   const [destination, setDestination] = useState<string | null>(parametres.pays || null)
@@ -28,7 +29,13 @@ export default function NouveauVoyage () {
 
   const declaration = useMutation({
     mutationFn: () => api.declarer(destination || '', depart, dureeRetour === 'aucune' ? null : decaler(depart, Number(dureeRetour)), cle),
-    onSuccess: () => { void actualiserTout() }
+    onSuccess: () => {
+      // Voyage déclaré depuis la suggestion : la prédiction est confirmée (mesure de sa justesse).
+      if (parametres.suggestion && parametres.suggestion === destination) {
+        api.retourSuggestion(parametres.suggestion, true).catch(() => {})
+      }
+      void actualiserTout()
+    }
   })
 
   if (!session) return <Redirect href='/bienvenue' />

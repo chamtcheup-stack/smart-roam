@@ -15,7 +15,7 @@ npm install
 cp .env.example .env        # puis renseigner SUPABASE_URL, SUPABASE_KEY, JWT_SECRET…
 npm run dev                 # rechargement automatique (node --watch)
 npm start                   # production
-npm test                    # 205 tests, sans réseau ni base réelle
+npm test                    # 216 tests, sans réseau ni base réelle
 npm run verifier:schema     # compare votre base Supabase au schéma attendu (lecture seule)
 npm run demo                # démonstration commentée (données fictives, aucune base)
 npm run demo:serveur        # API de démonstration pour l'application mobile
@@ -112,7 +112,8 @@ scripts/verifier-schema.js commande « npm run verifier:schema »
 docs/openapi.yaml          spécification OpenAPI 3.1 (servie hors production sur /api/docs/openapi.yaml)
 database/schema_attendu.sql   schéma attendu (déduit du code) + contraintes recommandées
 test/                      tests unitaires et d'intégration (node:test, Supabase simulé)
-.github/workflows/         intégration continue (tests sur Node 22 et 24, audit des dépendances)
+.github/workflows/         intégration continue : serveur (tests sur Node 22 et 24, audit des dépendances),
+                           application mobile (contrat d'API, types, lint, tests, parcours de bout en bout)
 ```
 
 | Algo | Rôle | Utilisé par |
@@ -182,6 +183,7 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 | POST | `/api/auth/pin-oublie` | 🌐 | Nouveau PIN après code SMS |
 | POST | `/api/auth/logout`, `/api/auth/logout-all` | 👤 | Déconnexion |
 | POST | `/api/users/register` | 🌐 | Inscription (code SMS exigé en production) |
+| GET | `/api/users?telephone=` | 🛡️ | Rechercher un client : fiche et état du verrouillage du compte (consultation tracée) |
 | GET / PUT / DELETE | `/api/users/:userId` | 👤 / 👤 / 👤 🔐 | Profil et rôle / nom affiché (profils miroir resynchronisés) / suppression logique |
 | GET | `/api/users/:userId/numbers` | 👤 | Numéros virtuels (paginé) |
 | PUT | `/api/users/:userId/kyc` | 🛡️ | Statut KYC |
@@ -197,7 +199,7 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 | POST | `/api/geolocalisation/ssid`, `/mccmnc`, `/cellid` | 👤 | Analyses unitaires (alias `/api/geolocation`) |
 | POST | `/api/forwarding/rules/create` | 👤 | Créer une règle de renvoi |
 | GET | `/api/forwarding/rules/:userId` | 👤 | Règles (paginé) |
-| PUT / DELETE | `/api/forwarding/rules/:ruleId` | 👤 | Modifier / désactiver une règle |
+| PUT / DELETE | `/api/forwarding/rules/:ruleId` | 👤 | Modifier (dont activer / désactiver) / supprimer une règle |
 | POST | `/api/forwarding/evaluate` | 🛡️ | Décision de routage d'un appel entrant (code SIP) |
 | POST | `/api/esim/provision` | 👤 🔑 | Provisionner l'eSIM du pays du numéro |
 | GET | `/api/esim/:userId` | 👤 | eSIM (paginé) |
@@ -300,7 +302,7 @@ Le backend s'adapte au schéma réel : une colonne optionnelle absente est simpl
 | Limiteurs, verrous, WAF, idempotence, révocations, codes OTP, suggestions refusées, exclusion par utilisateur | en mémoire (un processus) | magasin partagé (Redis) en multi-instances |
 | Conversion de devises | enregistrée en base, **aucun débit Orange Money** | API Orange Money (débit, solde) |
 | Opérations en plusieurs étapes | sans transaction SQL (états partiels possibles en cas de panne) | fonctions PostgreSQL appelées par RPC |
-| Suppression de compte | logique (`deleted_at`) | politique de conservation / anonymisation RGPD |
+| Suppression de compte | logique (`deleted_at`) ; numéro, PIN, nom et photo anonymisés (le numéro peut servir à une nouvelle inscription) | durée de conservation des autres données à valider par le DPO |
 | Consentement contractuel par défaut pour le nom (algo 18) | appliqué pendant 30 jours si aucun choix n'existe | à valider par le DPO |
 
 ---
@@ -315,7 +317,10 @@ La suite comprend :
 
 - des tests unitaires (utilitaires et 20 algorithmes) ;
 - des tests d'intégration HTTP : socle, authentification, parcours métier, reproduction du schéma réel ;
-- le mode démo : scénario complet joué deux fois, outils de simulation, OTP, garde-fous.
+- le mode démo : scénario complet joué deux fois, outils de simulation, OTP, garde-fous ;
+- le **contrat d'API** (`test/integration/contrat.test.js`) : chaque réponse du scénario et d'opérations complémentaires est validée contre `docs/openapi.yaml`, et chaque réponse documentée doit être couverte au moins une fois.
+
+`docs/openapi.yaml` est la source unique du contrat : le serveur est testé contre elle, l'application mobile en génère ses types (voir [`mobile/README.md`](mobile/README.md#contrat-dapi)). Une modification de l'API passe donc par la spécification.
 
 Tous s'exécutent contre la base **en mémoire** du mode démo (`src/demo/baseMemoire.js`, fidèle aux erreurs de PostgREST). Aucun accès réseau ni écriture dans la vraie base, et le fichier `.env` n'est jamais lu en test.
 

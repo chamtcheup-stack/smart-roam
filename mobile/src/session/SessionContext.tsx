@@ -26,9 +26,11 @@ interface ValeurSession {
   serveur: string
   mode: ModeServeur
   infoDemo: InfoDemo | null
+  // Message affiché sur l'écran d'accueil après une sortie (compte supprimé, PIN changé…).
+  messageAccueil: string | null
   connecter: (telephone: string, pin: string) => Promise<void>
   ouvrirSession: (reponse: ReponseConnexion) => Promise<void>
-  deconnecter: (options?: { partout?: boolean; silencieux?: boolean }) => Promise<void>
+  deconnecter: (options?: { partout?: boolean; silencieux?: boolean; message?: string }) => Promise<void>
   definirServeur: (adresse: string) => Promise<void>
   verifierServeur: () => Promise<void>
   mettreAJourUtilisateur: (champs: Partial<Utilisateur>) => Promise<void>
@@ -56,6 +58,7 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
   const [serveur, setServeur] = useState('')
   const [mode, setMode] = useState<ModeServeur>('verification')
   const [infoDemo, setInfoDemo] = useState<InfoDemo | null>(null)
+  const [messageAccueil, setMessageAccueil] = useState<string | null>(null)
   const sessionRef = useRef<Session | null>(null)
   const appareilRef = useRef('')
 
@@ -123,6 +126,7 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
   }, [appliquerSession, verifierServeur])
 
   const ouvrirSession = useCallback(async ({ user, tokens }: ReponseConnexion) => {
+    setMessageAccueil(null)
     await appliquerSession({ acces: tokens.access_token, renouvellement: tokens.refresh_token, utilisateur: user })
   }, [appliquerSession])
 
@@ -134,7 +138,7 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     await ouvrirSession(reponse)
   }, [infoDemo, ouvrirSession])
 
-  const deconnecter = useCallback(async ({ partout = false, silencieux = false } = {}) => {
+  const deconnecter = useCallback(async ({ partout = false, silencieux = false, message }: { partout?: boolean; silencieux?: boolean; message?: string } = {}) => {
     const courante = sessionRef.current
     if (courante && !silencieux) {
       try {
@@ -143,6 +147,9 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
         // Session déjà fermée côté serveur : la déconnexion locale suffit.
       }
     }
+    // Message posé avant la fin de session : la garde de navigation redirige
+    // aussitôt vers l'accueil, qui l'affiche.
+    setMessageAccueil(message ?? null)
     await appliquerSession(null)
   }, [appliquerSession])
 
@@ -168,13 +175,14 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     serveur,
     mode,
     infoDemo,
+    messageAccueil,
     connecter,
     ouvrirSession,
     deconnecter,
     definirServeur,
     verifierServeur,
     mettreAJourUtilisateur
-  }), [pret, session, serveur, mode, infoDemo, connecter, ouvrirSession, deconnecter, definirServeur, verifierServeur, mettreAJourUtilisateur])
+  }), [pret, session, serveur, mode, infoDemo, messageAccueil, connecter, ouvrirSession, deconnecter, definirServeur, verifierServeur, mettreAJourUtilisateur])
 
   return <ContexteSession.Provider value={valeur}>{children}</ContexteSession.Provider>
 }

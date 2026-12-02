@@ -252,6 +252,18 @@ describe('algo13 — pare-feu applicatif', () => {
     assert.match(a13.evaluerRegleSpike(etat.baselineMinute, etat.compteMinute).raison, /^SPIKE_TRAFIC_X1[56]$/)
   })
 
+  test('pic de trafic : la première minute, incomplète, ne sert pas de référence', () => {
+    const etat = etatVierge()
+    const debutMinute = 1800000000000 // multiple de 60 000
+    a13.enregistrerRequete(etat, debutMinute + 59000) // une seule requête, à la 59e seconde
+    for (let i = 0; i < 80; i++) a13.enregistrerRequete(etat, debutMinute + 60000 + i * 100)
+    assert.equal(a13.evaluerRegleSpike(etat.baselineMinute, etat.compteMinute).declenchee, false, 'activité normale prise pour un pic ×80')
+    // La référence s'établit sur la première minute complète.
+    for (let i = 0; i < 80; i++) a13.enregistrerRequete(etat, debutMinute + 120000 + i * 100)
+    assert.equal(etat.baselineMinute, 80)
+    assert.equal(a13.evaluerRegleSpike(etat.baselineMinute, etat.compteMinute).declenchee, false)
+  })
+
   test('réputation : CAPTCHA après 3 blocages en 24 h', () => {
     const maintenant = Date.now()
     const reputation = a13.calculerReputation({ blocages: [maintenant, maintenant, maintenant] }, maintenant)

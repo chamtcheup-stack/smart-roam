@@ -92,7 +92,7 @@ export default function Accueil () {
                     (probabilité {formaterNombre(suggestion.data.suggestion.probabiliteValeur * 100, 1)}{' %'}).
                   </Texte>
                   <Rangee>
-                    <Bouton compact titre='Déclarer ce voyage' icone='add' surAppui={() => router.push({ pathname: '/voyage-nouveau', params: { pays: suggestion.data?.suggestion?.paysISO } })} />
+                    <Bouton compact titre='Déclarer ce voyage' icone='add' surAppui={() => router.push({ pathname: '/voyage-nouveau', params: { pays: suggestion.data?.suggestion?.paysISO, suggestion: suggestion.data?.suggestion?.paysISO } })} />
                     <Bouton compact variante='discret' titre='Pas cette fois' chargement={refuserSuggestion.isPending} surAppui={() => refuserSuggestion.mutate(suggestion.data?.suggestion?.paysISO || '')} />
                   </Rangee>
                 </>
