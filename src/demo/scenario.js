@@ -68,26 +68,27 @@ const ETAPES = [
   {
     id: 'inscription',
     titre: 'Fatou, nouvelle cliente à Abidjan, crée son compte',
-    contexte: 'Première ouverture de l\'application : numéro, code reçu par SMS, pays de résidence, puis code PIN.',
+    contexte: 'Première ouverture de l\'application : nom, numéro, pays et statut de résidence, code reçu par SMS, puis code PIN, enregistrés en une fois.',
     executer: async ({ appel, resultats }) => {
       const telephone = '+2250700000003'
       const sms = attendre(await appel('POST', '/api/auth/otp', {
         corps: { phoneNumber: telephone, motif: 'INSCRIPTION' }
       }), 200, 'Envoi du code SMS')
-      const sansCode = await appel('POST', '/api/users/register', { corps: { phoneNumber: telephone, countryResidence: 'CI' } })
+      const informations = { phoneNumber: telephone, countryResidence: 'CI', displayName: 'Fatou Koné', residenceStatus: 'RESIDENT', pin: '4826' }
+      const sansCode = await appel('POST', '/api/users/register', { corps: informations })
       verifier(sansCode.statut === 400 && sansCode.json.code === 'OTP_REQUIS', 'Le code SMS devait être exigé')
       const inscription = attendre(await appel('POST', '/api/users/register', {
-        corps: { phoneNumber: telephone, countryResidence: 'CI', otpCode: sms.codeDemo }
+        corps: { ...informations, otpCode: sms.codeDemo }
       }), 201, 'Inscription')
-      attendre(await appel('POST', '/api/security/pin/create', {
-        jeton: inscription.tokens.access_token,
-        corps: { pin: '4826' }
-      }), 200, 'Création du PIN')
+      // Déconnexion par erreur : le numéro et le PIN suffisent pour revenir.
+      const retour = attendre(await appel('POST', '/api/auth/login', {
+        corps: { phoneNumber: telephone, pin: informations.pin }
+      }), 200, 'Reconnexion avec le numéro et le PIN')
       resultats.inscription = inscription.user.user_id
       return [
         `Code SMS reçu (affiché ici en démo : ${sms.codeDemo}) : il prouve que Fatou possède bien ce numéro`,
-        `Compte créé pour ${inscription.user.phone_number} (Côte d'Ivoire), vérification d'identité en attente`,
-        'PIN haché (scrypt) : jamais stocké ni journalisé en clair'
+        `Compte de ${inscription.user.display_name} créé pour ${inscription.user.phone_number} (${inscription.user.home_orange_affiliate}), vérification d'identité en attente`,
+        `PIN haché (scrypt) et enregistré avec le compte : ${retour.user.display_name} se reconnecte avec son seul numéro et son PIN`
       ]
     }
   },

@@ -13,6 +13,7 @@ const { CompteurFenetre, VerrouTentatives, VerrouProgressif } = requerir('src/ut
 const { executerEnExclusion, nombreClesActives } = requerir('src/utils/exclusion')
 const { creerFetchAvecDelai } = requerir('src/utils/fetchDelai')
 const { estDelaiDepasse, donnees } = requerir('src/utils/db')
+const { filialeOrange, FILIALES } = requerir('src/utils/filialeOrange')
 const logger = requerir('src/utils/logger')
 
 const MINUTE = 60 * 1000
@@ -88,6 +89,27 @@ describe('utils/validation', () => {
     refuse400(() => v.pagination({ limit: '0' }))
     refuse400(() => v.pagination({ limit: '201' }))
     refuse400(() => v.pagination({ offset: '-1' }))
+  })
+})
+
+describe('utils/filialeOrange', () => {
+  test('filiale déduite de l\'indicatif ; numéro hors réseau Orange : aucune', () => {
+    assert.equal(filialeOrange('+237699123456'), 'Orange Cameroun')
+    assert.equal(filialeOrange('+2250700000003'), 'Orange Côte d\'Ivoire')
+    assert.equal(filialeOrange('+33639980001'), 'Orange France')
+    assert.equal(filialeOrange('+352621000000'), 'Orange Luxembourg')
+    assert.equal(filialeOrange('+201000000000'), 'Orange Égypte')
+    assert.equal(filialeOrange('+15145550000'), null)
+    assert.equal(filialeOrange('+234800000000'), null)
+    assert.equal(filialeOrange(''), null)
+  })
+
+  test('aucun indicatif n\'est le début d\'un autre : une seule filiale par numéro', () => {
+    for (const a of FILIALES) {
+      for (const b of FILIALES) {
+        if (a !== b) assert.equal(b.indicatif.startsWith(a.indicatif), false, `${a.indicatif} / ${b.indicatif}`)
+      }
+    }
   })
 })
 

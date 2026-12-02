@@ -3,11 +3,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform } from 'react-native'
 import { api, configurerPont } from '../api/services'
 import type { InfoDemo, Jetons, ReponseConnexion, Utilisateur } from '../api/types'
+import { normaliserTelephone } from '../utils/format'
 import { stockage } from './stockage'
 
 const CLE_SESSION = 'smartroam.session'
 const CLE_SERVEUR = 'smartroam.serveur'
 const CLE_APPAREIL = 'smartroam.appareil'
+const CLE_DERNIER_COMPTE = 'smartroam.dernierCompte'
 const PORT_API = 3000
 
 export type ModeServeur = 'demo' | 'reel' | 'injoignable' | 'verification'
@@ -18,6 +20,21 @@ interface Session {
   utilisateur: Utilisateur
 }
 
+// Dernier compte connecté sur ce téléphone (jamais le PIN) : après une
+// déconnexion, volontaire ou non, seul le PIN est redemandé.
+export interface DernierCompte {
+  telephone: string
+  nom: string | null
+}
+
+interface OptionsDeconnexion {
+  partout?: boolean
+  silencieux?: boolean
+  message?: string
+  // Compte supprimé : le numéro n'est plus proposé à la connexion.
+  oublierCompte?: boolean
+}
+
 interface ValeurSession {
   pret: boolean
   session: Session | null
@@ -26,11 +43,13 @@ interface ValeurSession {
   serveur: string
   mode: ModeServeur
   infoDemo: InfoDemo | null
+  dernierCompte: DernierCompte | null
   // Message affiché sur l'écran d'accueil après une sortie (compte supprimé, PIN changé…).
   messageAccueil: string | null
   connecter: (telephone: string, pin: string) => Promise<void>
   ouvrirSession: (reponse: ReponseConnexion) => Promise<void>
-  deconnecter: (options?: { partout?: boolean; silencieux?: boolean; message?: string }) => Promise<void>
+  deconnecter: (options?: OptionsDeconnexion) => Promise<void>
+  oublierDernierCompte: () => Promise<void>
   definirServeur: (adresse: string) => Promise<void>
   verifierServeur: () => Promise<void>
   mettreAJourUtilisateur: (champs: Partial<Utilisateur>) => Promise<void>
@@ -58,6 +77,7 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
   const [serveur, setServeur] = useState('')
   const [mode, setMode] = useState<ModeServeur>('verification')
   const [infoDemo, setInfoDemo] = useState<InfoDemo | null>(null)
+  const [dernierCompte, setDernierCompte] = useState<DernierCompte | null>(null)
   const [messageAccueil, setMessageAccueil] = useState<string | null>(null)
   const sessionRef = useRef<Session | null>(null)
   const appareilRef = useRef('')
@@ -68,6 +88,12 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     setSession(nouvelle)
     if (nouvelle) await stockage.ecrire(CLE_SESSION, JSON.stringify(nouvelle))
     else await stockage.supprimer(CLE_SESSION)
+  }, [])
+
+  const memoriserCompte = useCallback(async (compte: DernierCompte | null) => {
+    setDernierCompte(compte)
+    if (compte) await stockage.ecrire(CLE_DERNIER_COMPTE, JSON.stringify(compte))
+    else await stockage.supprimer(CLE_DERNIER_COMPTE)
   }, [])
 
   const verifierServeur = useCallback(async () => {
@@ -100,13 +126,14 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     })
   }, [appliquerSession])
 
-  // Chargement initial : serveur, session et identifiant d'appareil enregistrés.
+  // Chargement initial : serveur, session, identifiant d'appareil et dernier compte enregistrés.
   useEffect(() => {
     void (async () => {
-      const [serveurEnregistre, sessionEnregistree, appareilEnregistre] = await Promise.all([
+      const [serveurEnregistre, sessionEnregistree, appareilEnregistre, compteEnregistre] = await Promise.all([
         stockage.lire(CLE_SERVEUR),
         stockage.lire(CLE_SESSION),
-        stockage.lire(CLE_APPAREIL)
+        stockage.lire(CLE_APPAREIL),
+        stockage.lire(CLE_DERNIER_COMPTE)
       ])
       const base = serveurEnregistre || adresseParDefaut()
       configurerPont({ base })
@@ -120,15 +147,24 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
           await appliquerSession(null)
         }
       }
+      if (compteEnregistre) {
+        try {
+          const compte = JSON.parse(compteEnregistre) as Partial<DernierCompte>
+          if (typeof compte.telephone === 'string') setDernierCompte({ telephone: compte.telephone, nom: compte.nom ?? null })
+        } catch {
+          await memoriserCompte(null)
+        }
+      }
       setPret(true)
       void verifierServeur()
     })()
-  }, [appliquerSession, verifierServeur])
+  }, [appliquerSession, memoriserCompte, verifierServeur])
 
   const ouvrirSession = useCallback(async ({ user, tokens }: ReponseConnexion) => {
     setMessageAccueil(null)
     await appliquerSession({ acces: tokens.access_token, renouvellement: tokens.refresh_token, utilisateur: user })
-  }, [appliquerSession])
+    await memoriserCompte({ telephone: normaliserTelephone(user.phone_number), nom: user.display_name ?? null })
+  }, [appliquerSession, memoriserCompte])
 
   const connecter = useCallback(async (telephone: string, pin: string) => {
     // En démo, un compte fictif se connecte depuis son appareil « habituel »
@@ -138,7 +174,7 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     await ouvrirSession(reponse)
   }, [infoDemo, ouvrirSession])
 
-  const deconnecter = useCallback(async ({ partout = false, silencieux = false, message }: { partout?: boolean; silencieux?: boolean; message?: string } = {}) => {
+  const deconnecter = useCallback(async ({ partout = false, silencieux = false, message, oublierCompte = false }: OptionsDeconnexion = {}) => {
     const courante = sessionRef.current
     if (courante && !silencieux) {
       try {
@@ -147,25 +183,33 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
         // Session déjà fermée côté serveur : la déconnexion locale suffit.
       }
     }
+    if (oublierCompte) await memoriserCompte(null)
     // Message posé avant la fin de session : la garde de navigation redirige
     // aussitôt vers l'accueil, qui l'affiche.
     setMessageAccueil(message ?? null)
     await appliquerSession(null)
-  }, [appliquerSession])
+  }, [appliquerSession, memoriserCompte])
+
+  const oublierDernierCompte = useCallback(() => memoriserCompte(null), [memoriserCompte])
 
   const definirServeur = useCallback(async (adresse: string) => {
     const base = adresse.trim().replace(/\/+$/, '')
     configurerPont({ base })
     setServeur(base)
     await stockage.ecrire(CLE_SERVEUR, base)
-    await appliquerSession(null) // autre serveur : nouvelle connexion nécessaire
+    // Autre serveur : nouvelle connexion nécessaire, le compte n'y existe peut-être pas.
+    await appliquerSession(null)
+    await memoriserCompte(null)
     await verifierServeur()
-  }, [appliquerSession, verifierServeur])
+  }, [appliquerSession, memoriserCompte, verifierServeur])
 
   const mettreAJourUtilisateur = useCallback(async (champs: Partial<Utilisateur>) => {
     const courante = sessionRef.current
-    if (courante) await appliquerSession({ ...courante, utilisateur: { ...courante.utilisateur, ...champs } })
-  }, [appliquerSession])
+    if (!courante) return
+    const utilisateur = { ...courante.utilisateur, ...champs }
+    await appliquerSession({ ...courante, utilisateur })
+    await memoriserCompte({ telephone: normaliserTelephone(utilisateur.phone_number), nom: utilisateur.display_name ?? null })
+  }, [appliquerSession, memoriserCompte])
 
   const valeur = useMemo<ValeurSession>(() => ({
     pret,
@@ -175,14 +219,16 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     serveur,
     mode,
     infoDemo,
+    dernierCompte,
     messageAccueil,
     connecter,
     ouvrirSession,
     deconnecter,
+    oublierDernierCompte,
     definirServeur,
     verifierServeur,
     mettreAJourUtilisateur
-  }), [pret, session, serveur, mode, infoDemo, messageAccueil, connecter, ouvrirSession, deconnecter, definirServeur, verifierServeur, mettreAJourUtilisateur])
+  }), [pret, session, serveur, mode, infoDemo, dernierCompte, messageAccueil, connecter, ouvrirSession, deconnecter, oublierDernierCompte, definirServeur, verifierServeur, mettreAJourUtilisateur])
 
   return <ContexteSession.Provider value={valeur}>{children}</ContexteSession.Provider>
 }

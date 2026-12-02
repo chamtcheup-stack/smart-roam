@@ -39,7 +39,7 @@ function Navigation () {
       <StatusBar style={sombre ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: couleurs.surface },
+          headerStyle: { backgroundColor: couleurs.fond },
           headerTintColor: couleurs.texte,
           headerTitleStyle: { fontWeight: '700' },
           headerShadowVisible: false,

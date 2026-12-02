@@ -9,7 +9,7 @@ export default function MiseEnPageAuthentification () {
   return (
     <Stack
       screenOptions={{
-        headerStyle: { backgroundColor: couleurs.surface },
+        headerStyle: { backgroundColor: couleurs.fond },
         headerTintColor: couleurs.texte,
         headerTitleStyle: { fontWeight: '700' },
         headerShadowVisible: false,

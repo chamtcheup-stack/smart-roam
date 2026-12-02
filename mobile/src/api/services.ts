@@ -56,6 +56,8 @@ const publique = { authentifie: false } as const
 const idempotent = (cle: string) => ({ 'Idempotency-Key': cle })
 
 export type DemandeConversion = components['schemas']['DemandeConversion']
+export type DemandeInscription = components['schemas']['Inscription']
+export type StatutResidence = NonNullable<DemandeInscription['residenceStatus']>
 type CorpsRegle = { numberId: string; triggerCondition: Condition; action: ActionRenvoi; targetNumber?: string; priority?: number }
 type ModificationRegle = { triggerCondition?: Condition; action?: ActionRenvoi; targetNumber?: string | null; priority?: number; isActive?: boolean }
 
@@ -70,8 +72,9 @@ export const api = {
     appelApi('/api/auth/otp', 'post', { ...publique, corps: { phoneNumber, motif } }),
   connexion: (phoneNumber: string, pin: string, deviceId: string) =>
     appelApi('/api/auth/login', 'post', { ...publique, corps: { phoneNumber, pin, deviceId } }),
-  inscription: (phoneNumber: string, countryResidence: string, otpCode: string) =>
-    appelApi('/api/users/register', 'post', { ...publique, corps: { phoneNumber, countryResidence, otpCode } }),
+  // Compte enregistré complet (informations du client et PIN) en un seul appel.
+  inscription: (demande: DemandeInscription) =>
+    appelApi('/api/users/register', 'post', { ...publique, corps: demande }),
   pinOublie: (phoneNumber: string, otpCode: string, nouveauPin: string) =>
     appelApi('/api/auth/pin-oublie', 'post', { ...publique, corps: { phoneNumber, otpCode, nouveauPin } }),
   creerPin: (pin: string, jeton?: string) =>

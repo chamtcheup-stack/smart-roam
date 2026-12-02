@@ -22,7 +22,7 @@ const SCHEMA_ATTENDU = Object.freeze([
       residence_status: 'statut de résidence non enregistré',
       global_identity_status: 'statut de synchronisation d\'identité non enregistré',
       user_origin_type: 'origine du compte (ORANGE_NATIVE) non enregistrée',
-      display_name: 'profil miroir : le nom affiché est toujours « Utilisateur Orange »',
+      display_name: 'nom saisi à l\'inscription non enregistré ; profil miroir : toujours « Utilisateur Orange »',
       avatar_url: 'profil miroir : aucune photo affichée',
       home_orange_affiliate: 'profil miroir : filiale d\'origine absente',
       role: 'administrateurs déclarés uniquement par ADMIN_USER_IDS'

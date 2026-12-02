@@ -19,6 +19,7 @@ import {
   statutNumero
 } from '../../utils/format'
 import { ACTIONS_ALERTE, TYPES_ALERTE } from '../../utils/fraude'
+import { libelleStatutResidence } from '../../utils/profil'
 
 // Fiche d'un client pour le support : identité (KYC), verrouillage du compte,
 // numéros (levée de suspension) et alertes de fraude.
@@ -102,6 +103,8 @@ function SectionIdentite ({ utilisateur }: { utilisateur: Utilisateur }) {
   return (
     <Carte>
       <EnTeteCarte icone='id-card-outline' titre="Vérification d'identité (KYC)" droite={<Badge {...statutKYC(statut)} />} />
+      <Ligne libelle='Statut de résidence' valeur={libelleStatutResidence(utilisateur.residence_status)} />
+      <Ligne libelle='Opérateur d’origine' valeur={utilisateur.home_orange_affiliate || '—'} />
       {statut === 'VERIFIED' && utilisateur.kyc_verified_at ? <Ligne libelle='Vérifiée le' valeur={formaterDate(utilisateur.kyc_verified_at)} /> : null}
       <Texte petit secondaire>Une identité vérifiée affiche le badge « identité vérifiée » sur le profil miroir du client à l’étranger.</Texte>
       <Rangee>

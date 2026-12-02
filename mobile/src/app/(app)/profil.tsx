@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
@@ -8,10 +8,11 @@ import type { Consentement } from '../../api/types'
 import { ConfirmationPIN, jetonSensibleValide, oublierJetonSensible } from '../../composants/ConfirmationPIN'
 import { EtatServeur } from '../../composants/EtatServeur'
 import { useSession } from '../../session/SessionContext'
-import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Texte, Titre } from '../../ui/composants'
+import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { drapeau, formaterDate, formaterTelephone, libelleTypeDonnee, nomPays } from '../../utils/format'
 import { verifierNouveauPin } from '../../utils/pin'
+import { libelleStatutResidence } from '../../utils/profil'
 
 export default function Profil () {
   const { utilisateur, deconnecter } = useSession()
@@ -37,6 +38,7 @@ export default function Profil () {
         </Rangee>
       </View>
 
+      <MesInformations />
       <NomAffiche />
       <Confidentialite />
       <ChangementPin />
@@ -64,7 +66,7 @@ function SuppressionCompte () {
     onSuccess: async () => {
       oublierJetonSensible()
       // Sessions déjà fermées par le serveur ; la garde de navigation mène à l'accueil.
-      await deconnecter({ silencieux: true, message: 'Votre compte a été supprimé.' })
+      await deconnecter({ silencieux: true, message: 'Votre compte a été supprimé.', oublierCompte: true })
     },
     onError: (erreur) => {
       // Autorisation expirée : nouvelle confirmation par PIN.
@@ -108,6 +110,30 @@ function SuppressionCompte () {
           suppression.mutate(jeton)
         }}
       />
+    </Carte>
+  )
+}
+
+// Informations du compte telles qu'enregistrées sur le serveur (relues à chaque ouverture).
+function MesInformations () {
+  const { utilisateur } = useSession()
+  const userId = utilisateur?.user_id || ''
+  const fiche = useQuery({ queryKey: ['profil', userId], queryFn: () => api.ficheClient(userId), enabled: Boolean(userId) })
+  const profil = fiche.data?.user
+  return (
+    <Carte>
+      <EnTeteCarte icone='person-outline' titre='Mes informations' />
+      {fiche.isPending ? <Chargement /> : null}
+      <Message texte={fiche.error ? messageErreur(fiche.error) : null} ton='danger' />
+      {profil
+        ? (
+          <>
+            <Ligne libelle='Statut de résidence' valeur={libelleStatutResidence(profil.residence_status)} />
+            <Ligne libelle='Opérateur d’origine' valeur={profil.home_orange_affiliate || '—'} />
+            <Ligne libelle='Client depuis' valeur={formaterDate(profil.created_at)} />
+          </>
+          )
+        : null}
     </Carte>
   )
 }

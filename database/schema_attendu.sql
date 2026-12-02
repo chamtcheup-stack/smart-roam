@@ -29,15 +29,15 @@ create table if not exists users (
   kyc_verified_at         timestamptz,
   plan_id                 uuid,                   -- [optionnel]
   data_region             text,
-  residence_status        text,                   -- [optionnel]
+  residence_status        text,                   -- [optionnel] RESIDENT | NON_RESIDENT, déclaré à l'inscription
   global_identity_status  text,                   -- [optionnel]
   user_origin_type        text,                   -- [optionnel]
-  pin_hash                text,                   -- scrypt$v=1$N=…$poivre=…$sel$hash (algo 11)
+  pin_hash                text,                   -- scrypt$v=1$N=…$poivre=…$sel$hash (algo 11), choisi à l'inscription
   pin_salt                text,
   mfa_secret              text,
-  display_name            text,                   -- nom affiché du profil miroir (algo 18)
+  display_name            text,                   -- prénom et nom saisis à l'inscription, profil miroir (algo 18)
   avatar_url              text,
-  home_orange_affiliate   text,
+  home_orange_affiliate   text,                   -- déduite de l'indicatif du numéro (ex. Orange Cameroun)
   role                    text default 'USER',    -- [optionnel] USER | ADMIN (sinon ADMIN_USER_IDS)
   deleted_at              timestamptz,            -- suppression logique
   created_at              timestamptz not null default now()

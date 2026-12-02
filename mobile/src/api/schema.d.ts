@@ -464,7 +464,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Inscription (renvoie des jetons pour créer le premier PIN) */
+        /** Inscription (compte complet avec le PIN ; renvoie des jetons de session) */
         post: {
             parameters: {
                 query?: never;
@@ -2650,11 +2650,31 @@ export interface components {
             /** @example 300 */
             expires_in: number;
         };
+        /**
+         * @description Informations déclarées par le client. Avec `pin`, le compte est créé
+         *     complet en une fois. La filiale Orange d'origine est déduite de
+         *     l'indicatif du numéro.
+         */
         Inscription: {
             /** @example +237699123456 */
             phoneNumber: string;
             /** @example CM */
             countryResidence: string;
+            /**
+             * @description Prénom et nom (lettres, espaces, apostrophes, points, tirets), présentés aux correspondants si le client l'accepte.
+             * @example Awa Ngono
+             */
+            displayName?: string;
+            /**
+             * @description RESIDENT (par défaut) = vit dans le pays de résidence ; NON_RESIDENT = y séjourne temporairement.
+             * @enum {string}
+             */
+            residenceStatus?: "RESIDENT" | "NON_RESIDENT";
+            /**
+             * @description Premier PIN (4 chiffres, ni répétition ni suite). Sans lui, le définir ensuite avec POST /api/security/pin/create.
+             * @example 4826
+             */
+            pin?: string;
             planId?: string;
             /**
              * @description Code SMS (POST /api/auth/otp, motif INSCRIPTION) ; obligatoire si OTP_REQUIRED (production, démo).
@@ -2726,6 +2746,8 @@ export interface components {
             renvoiPossibleDansSecondes: number;
             /** @description Mode démo uniquement (aucun SMS envoyé) */
             codeDemo?: string;
+            /** @description Développement (OTP_PROVIDER=console) ; aucun SMS envoyé, le code est écrit dans le journal du serveur. */
+            codeDansJournalServeur?: boolean;
         };
         VerificationPin: {
             valide: boolean;

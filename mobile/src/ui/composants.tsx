@@ -92,7 +92,8 @@ export function Carte ({ children, accent = false, style }: { children: ReactNod
       style={[{
         backgroundColor: accent ? couleurs.surfaceAccent : couleurs.surface,
         borderRadius: rayon.l,
-        borderWidth: StyleSheet.hairlineWidth,
+        // Bordure franche : les cartes blanches se détachent d'une page blanche.
+        borderWidth: 1,
         borderColor: accent ? couleurs.primaire : couleurs.bordure,
         padding: espace.l,
         gap: espace.m
@@ -309,7 +310,7 @@ export function Message ({ texte, ton = 'info' }: { texte: string | null | undef
       accessibilityRole={ton === 'danger' ? 'alert' : 'text'}
       style={{ flexDirection: 'row', gap: espace.s, alignItems: 'flex-start', backgroundColor: tons[ton].fond, borderRadius: rayon.m, padding: espace.m }}
     >
-      <Ionicons name={icones[ton]} size={18} color={tons[ton].texte} style={{ marginTop: 1 }} />
+      <Ionicons name={icones[ton]} size={18} color={tons[ton].icone} style={{ marginTop: 1 }} />
       <Text style={{ flex: 1, color: tons[ton].texte, fontSize: taille.normale, lineHeight: taille.normale * 1.4 }}>{texte}</Text>
     </View>
   )
@@ -356,15 +357,16 @@ export function ElementListe ({ titre, sousTitre, droite, surAppui, icone }: {
 }
 
 // ── Divers ─────────────────────────────────────────────────
-export function Avatar ({ nom, couleur, tailleCercle = 56 }: { nom: string; couleur?: string; tailleCercle?: number }) {
+// Initiales en noir sur cercle orange, pour tous les comptes (palette de l'application).
+export function Avatar ({ nom, tailleCercle = 56 }: { nom: string; tailleCercle?: number }) {
   const { couleurs } = useTheme()
   const initiales = nom.split(/\s+/).filter((mot) => /^\p{L}/u.test(mot)).slice(0, 2).map((mot) => mot[0].toUpperCase()).join('') || '?'
   return (
     <View
       accessibilityLabel={`Photo de profil : ${nom}`}
-      style={{ width: tailleCercle, height: tailleCercle, borderRadius: tailleCercle / 2, backgroundColor: couleur || couleurs.primaire, alignItems: 'center', justifyContent: 'center' }}
+      style={{ width: tailleCercle, height: tailleCercle, borderRadius: tailleCercle / 2, backgroundColor: couleurs.primaire, alignItems: 'center', justifyContent: 'center' }}
     >
-      <Text style={{ color: couleur ? '#FFFFFF' : couleurs.surPrimaire, fontSize: tailleCercle * 0.38, fontWeight: '700' }}>{initiales}</Text>
+      <Text style={{ color: couleurs.surPrimaire, fontSize: tailleCercle * 0.38, fontWeight: '700' }}>{initiales}</Text>
     </View>
   )
 }

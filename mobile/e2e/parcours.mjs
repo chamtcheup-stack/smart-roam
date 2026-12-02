@@ -182,6 +182,8 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
     }
     await attendreTexte('Votre compte a été supprimé')
     await capture('11-compte-supprime')
+    const retenu = await page.evaluate(() => localStorage.getItem('smartroam.dernierCompte'))
+    verifier(retenu === null, `compte supprimé encore proposé à la connexion : ${retenu}`)
     const reconnexion = await api('/api/auth/login', { methode: 'POST', corps: { phoneNumber: '+237690000001', pin: '2580' } })
     verifier(reconnexion.statut === 401, `reconnexion après suppression : HTTP ${reconnexion.statut} au lieu de 401`)
   })
@@ -240,14 +242,50 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
   })
 
   // ── Nouvelle cliente ─────────────────────────────────────
-  await etape('Inscription : code SMS affiché en démo', async () => {
+  await etape('Inscription complète : informations, code SMS puis PIN, compte enregistré en une fois', async () => {
     await page.evaluate(() => localStorage.removeItem('smartroam.session'))
     await ouvrir('/inscription')
     await attendreTexte('Pays de résidence')
-    await cliquerTexte('Côte d')
+    await page.type('input[aria-label="Prénom et nom"]', 'Aya N’Guessan')
     await page.type('input[aria-label="Numéro de téléphone"]', '+2250700000011')
+    await cliquerTexte('Côte d')
+    await cliquerTexte('Non-résident')
+    await capture('16-inscription-informations')
     await cliquerTexte('Recevoir le code par SMS')
-    await attendreTexte('Mode démo')
-    await capture('16-inscription-code')
+    await attendreTexte('votre code est')
+    await cliquerTexte('Continuer')
+    await page.waitForSelector('input[aria-label="Nouveau PIN"]', { visible: true, timeout: DELAI_MS })
+    await page.type('input[aria-label="Nouveau PIN"]', '7315')
+    await page.type('input[aria-label="Confirmez le PIN"]', '7315')
+    await attendreTexte('Statut de résidence')
+    await capture('17-inscription-recapitulatif')
+    await cliquerTexte('Créer mon compte')
+    await attendreTexte('Bonjour Aya')
+
+    // Côté serveur : compte complet, PIN compris, sans autre étape.
+    const connexion = await api('/api/auth/login', { methode: 'POST', corps: { phoneNumber: '+2250700000011', pin: '7315' } })
+    verifier(connexion.statut === 200, `connexion de la nouvelle cliente : HTTP ${connexion.statut}`)
+    const { user } = (await api(`/api/users/${connexion.json.user.user_id}`, { jeton: connexion.json.tokens.access_token })).json
+    verifier(
+      user.display_name === 'Aya N’Guessan' && user.residence_status === 'NON_RESIDENT' && user.home_orange_affiliate === 'Orange Côte d\'Ivoire',
+      `informations enregistrées : ${JSON.stringify(user)}`
+    )
+  })
+
+  await etape('Déconnexion par erreur : numéro retenu, retour avec le seul PIN', async () => {
+    await ouvrir('/profil')
+    await attendreTexte('Mes informations')
+    await attendreTexte('Orange Côte d')
+    await capture('18-profil-informations')
+    await cliquerTexte('Se déconnecter')
+    await attendreTexte('Créer un compte')
+    await cliquerTexte('Se connecter')
+    await attendreTexte('Bon retour, Aya')
+    const numero = await page.$eval('input[aria-label="Numéro de téléphone"]', (champ) => champ.value)
+    verifier(numero.replace(/\s/g, '') === '+2250700000011', `numéro proposé : ${numero}`)
+    await page.type('input[aria-label="Code PIN"]', '7315')
+    await capture('19-reconnexion-pin')
+    await cliquerTexte('Se connecter')
+    await attendreTexte('Bonjour Aya')
   })
 }

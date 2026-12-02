@@ -2,7 +2,7 @@
 
 API REST (Node.js / Express 5 / Supabase) de **Smart Roam** : numéros virtuels par pays, activation automatique à l'arrivée, renvoi d'appels, eSIM locales, conversion de devises Orange Money, profil miroir et souveraineté des données.
 
-> L'application mobile (Expo, Android / iOS / web) est dans [`mobile/`](mobile/README.md). L'ancien projet Vite `mon-app/` n'est plus utilisé par l'application mobile.
+> L'application mobile (Expo, Android / iOS / web) est dans [`mobile/`](mobile/README.md).
 
 ---
 
@@ -15,7 +15,7 @@ npm install
 cp .env.example .env        # puis renseigner SUPABASE_URL, SUPABASE_KEY, JWT_SECRET…
 npm run dev                 # rechargement automatique (node --watch)
 npm start                   # production
-npm test                    # 216 tests, sans réseau ni base réelle
+npm test                    # 223 tests, sans réseau ni base réelle
 npm run verifier:schema     # compare votre base Supabase au schéma attendu (lecture seule)
 npm run demo                # démonstration commentée (données fictives, aucune base)
 npm run demo:serveur        # API de démonstration pour l'application mobile
@@ -57,6 +57,8 @@ Le scénario suit trois personnages fictifs :
 
 Les codes SMS sont renvoyés dans la réponse (`codeDemo`).
 
+Les données de démonstration restent **en mémoire** : un compte créé depuis l'application disparaît à l'arrêt du serveur. Pour enregistrer les comptes dans votre base Supabase, lancez le serveur réel (`npm run dev`) : voir [Enregistrer les comptes dans votre base](mobile/README.md#enregistrer-les-comptes-dans-votre-base-supabase).
+
 Garanties :
 
 - `DEMO_MODE=true` est **refusé si `NODE_ENV=production`** ;
@@ -77,7 +79,7 @@ Les numéros français utilisent la plage 06 39 98 xx xx, que l'ARCEP réserve a
 | `PIN_PEPPER` | recommandé | Poivre secret ajouté au hachage des PIN. |
 | `SERVICE_API_KEY` | non | Clé des appels machine-à-machine (en-tête `x-api-key`), ex. plateforme SIP. |
 | `ADMIN_USER_IDS` | non | `user_id` des administrateurs (séparés par des virgules). |
-| `CORS_ORIGINS` | non | Origines navigateur autorisées. Vide en dev = Vite (`localhost:5173`) et Expo web (`localhost:8081`). |
+| `CORS_ORIGINS` | non | Origines navigateur autorisées. Vide en dev = Expo web (`localhost:8081`). |
 | `OTP_PROVIDER` | **oui en production** | Fournisseur des codes SMS : `aucun` (défaut en production : inscription impossible tant qu'un fournisseur réel n'est pas branché), `console` (développement), `demo` (mode démo). |
 | `OTP_REQUIRED` | non | Code SMS exigé à l'inscription (`true` par défaut en production et en démo). |
 | `DEMO_MODE` | non | `true` : mode démo (données fictives en mémoire). Refusé en production. |
@@ -139,8 +141,8 @@ test/                      tests unitaires et d'intégration (node:test, Supabas
 ## Authentification et autorisations
 
 1. **Code SMS** `POST /api/auth/otp` `{ phoneNumber, motif: "INSCRIPTION" }`. Ce code prouve que l'utilisateur possède le numéro. Il comporte 6 chiffres, reste valable 5 minutes et accepte 5 essais au plus. Un même numéro reçoit au plus 1 code par minute et 5 par heure.
-2. **Inscription** `POST /api/users/register` `{ phoneNumber, countryResidence, otpCode }` → renvoie des jetons.
-3. **Premier PIN** `POST /api/security/pin/create` (avec ces jetons).
+2. **Inscription** `POST /api/users/register` `{ phoneNumber, countryResidence, otpCode, displayName, residenceStatus, pin }` : le compte est enregistré complet en une fois et des jetons de session sont renvoyés. La filiale Orange d'origine est déduite de l'indicatif du numéro. Ensuite, le numéro et le PIN suffisent pour se reconnecter. Les informations sont vérifiées avant que le code SMS ne soit consommé : une saisie à corriger ne le fait pas perdre.
+3. **Premier PIN** `POST /api/security/pin/create` (avec ces jetons), seulement si `pin` n'a pas été fourni à l'inscription.
 4. **Connexion** `POST /api/auth/login` `{ phoneNumber, pin, deviceId? }` → `access_token` (15 min) + `refresh_token` (7 jours). La réponse indique aussi le `role` et le `display_name`.
 5. Appels : en-tête `Authorization: Bearer <access_token>`.
 6. **Renouvellement** `POST /api/auth/refresh` : le refresh token est à usage unique ; sa réutilisation révoque toutes les sessions.
@@ -283,7 +285,7 @@ Pour une base existante, suivez [`database/migrations/001_alignement_supabase.sq
 1. Mettre la **clé secrète** (`sb_secret_…`) dans `SUPABASE_KEY`, puis redémarrer le backend. Une clé `publishable` est publique : avec la RLS, le backend ne peut pas écrire ; sans RLS, n'importe qui peut lire et modifier la base.
 2. **Section 0** : diagnostics en lecture seule (état de la RLS, contraintes uniques, doublons).
 3. **Sections 1 et 2** : table `session` (sinon déconnexion de tous à chaque redémarrage) et contraintes uniques.
-4. **Section 3**, facultative : colonnes qui activent le nom et la photo du profil miroir, le roaming UE gratuit et le score des partenaires.
+4. **Section 3**, facultative : colonnes qui activent le nom et la photo du profil miroir, le roaming UE gratuit et le score des partenaires. Sans `users.display_name`, le prénom et le nom saisis à l'inscription ne sont pas enregistrés.
 5. **Section 4** : activer la RLS sur toutes les tables.
 6. Redémarrer le backend et relancer `npm run verifier:schema`.
 

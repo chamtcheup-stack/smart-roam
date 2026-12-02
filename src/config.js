@@ -90,9 +90,9 @@ if (estProduction && !otpObligatoire) {
 // ── CORS ────────────────────────────────────────────────────
 let corsOrigins = liste(env.CORS_ORIGINS)
 if (corsOrigins.length === 0 && !estProduction) {
-  // Vite (5173) et Expo web (8081). Les applications mobiles natives n'envoient
-  // pas d'en-tête Origin : elles ne sont pas concernées par CORS.
-  corsOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8081', 'http://127.0.0.1:8081']
+  // Expo web (8081). Les applications mobiles natives n'envoient pas
+  // d'en-tête Origin : elles ne sont pas concernées par CORS.
+  corsOrigins = ['http://localhost:8081', 'http://127.0.0.1:8081']
 }
 
 const config = Object.freeze({

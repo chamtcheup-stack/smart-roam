@@ -235,3 +235,53 @@ describe('autorisations (IDOR et rôles)', () => {
     assert.notEqual(reinscription.json.user.user_id, moi)
   })
 })
+
+describe('inscription complète (informations du client et PIN en une fois)', () => {
+  test('compte enregistré complet : reconnexion avec le seul numéro et le PIN', async () => {
+    nouvelleIP()
+    const inscription = await app.appel('POST', '/api/users/register', depuis({
+      corps: { phoneNumber: '+237 699 111 333', countryResidence: 'CM', displayName: '  Ndèye   N’Diaye ', residenceStatus: 'non_resident', pin: '5826' }
+    }))
+    assert.equal(inscription.statut, 201)
+    const { user } = inscription.json
+    assert.deepEqual(
+      [user.display_name, user.residence_status, user.home_orange_affiliate, user.kyc_status, user.role],
+      ['Ndèye N’Diaye', 'NON_RESIDENT', 'Orange Cameroun', 'PENDING', 'USER']
+    )
+    const ligne = faux.tables.users.find((u) => u.user_id === user.user_id)
+    assert.equal(ligne.user_origin_type, 'ORANGE_NATIVE')
+    assert.match(ligne.pin_hash, /^scrypt\$/)
+    assert.doesNotMatch(ligne.pin_hash, /5826/)
+    assert.ok(faux.tables.audit_log.some((entree) => entree.user_id === user.user_id && entree.action === 'COMPTE_CREE'))
+
+    // Déconnexion par erreur : aucune nouvelle inscription, le PIN suffit.
+    const retour = await connexion('5826', '+237699111333')
+    assert.equal(retour.statut, 200)
+    assert.equal(retour.json.user.display_name, 'Ndèye N’Diaye')
+  })
+
+  test('saisie invalide : refusée avant toute création de compte', async () => {
+    nouvelleIP()
+    const avant = faux.tables.users.length
+    const cas = [
+      [{ pin: '1111' }, 'pin'],
+      [{ pin: '12a4' }, 'pin'],
+      [{ displayName: 'Awa 2' }, 'displayName'],
+      [{ displayName: 'A' }, 'displayName'],
+      [{ residenceStatus: 'TOURISTE' }, 'residenceStatus']
+    ]
+    for (const [champs, champ] of cas) {
+      const reponse = await app.appel('POST', '/api/users/register', depuis({ corps: { phoneNumber: '+237699111444', countryResidence: 'CM', ...champs } }))
+      assert.deepEqual([reponse.statut, reponse.json.champ], [400, champ], JSON.stringify(champs))
+    }
+    assert.equal(faux.tables.users.length, avant)
+  })
+
+  test('développement : le code SMS est signalé comme écrit dans le journal du serveur', async () => {
+    nouvelleIP()
+    const sms = await app.appel('POST', '/api/auth/otp', depuis({ corps: { phoneNumber: '+237699111555', motif: 'INSCRIPTION' } }))
+    assert.equal(sms.statut, 200)
+    assert.equal(sms.json.codeDansJournalServeur, true)
+    assert.equal('codeDemo' in sms.json, false)
+  })
+})

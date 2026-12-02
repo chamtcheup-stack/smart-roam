@@ -103,8 +103,8 @@ describe('durcissement HTTP', () => {
   })
 
   test('CORS : origine de développement autorisée, origine inconnue refusée', async () => {
-    const autorisee = await app.appel('GET', '/api/health', { entetes: { origin: 'http://localhost:5173' } })
-    assert.equal(autorisee.entetes.get('access-control-allow-origin'), 'http://localhost:5173')
+    const autorisee = await app.appel('GET', '/api/health', { entetes: { origin: 'http://localhost:8081' } })
+    assert.equal(autorisee.entetes.get('access-control-allow-origin'), 'http://localhost:8081')
     const refusee = await app.appel('GET', '/api/health', { entetes: { origin: 'https://site-malveillant.example' } })
     assert.equal(refusee.entetes.get('access-control-allow-origin'), null)
   })

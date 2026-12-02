@@ -226,7 +226,7 @@ paths:
   /api/users/register:
     post:
       tags: [Utilisateurs]
-      summary: Inscription (renvoie des jetons pour créer le premier PIN)
+      summary: Inscription (compte complet avec le PIN ; renvoie des jetons de session)
       security: []
       requestBody:
         required: true
@@ -1216,10 +1216,29 @@ components:
       required: [token_type, access_token, expires_in]
     Inscription:
       type: object
+      description: |
+        Informations déclarées par le client. Avec `pin`, le compte est créé
+        complet en une fois. La filiale Orange d'origine est déduite de
+        l'indicatif du numéro.
       required: [phoneNumber, countryResidence]
       properties:
         phoneNumber: { type: string, example: '+237699123456' }
         countryResidence: { type: string, example: CM }
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 60
+          example: Awa Ngono
+          description: Prénom et nom (lettres, espaces, apostrophes, points, tirets), présentés aux correspondants si le client l'accepte.
+        residenceStatus:
+          type: string
+          enum: [RESIDENT, NON_RESIDENT]
+          description: RESIDENT (par défaut) = vit dans le pays de résidence ; NON_RESIDENT = y séjourne temporairement.
+        pin:
+          type: string
+          pattern: '^\d{4}$'
+          example: '4826'
+          description: Premier PIN (4 chiffres, ni répétition ni suite). Sans lui, le définir ensuite avec POST /api/security/pin/create.
         planId: { type: string }
         otpCode:
           type: string
@@ -1296,6 +1315,9 @@ components:
         expireDansSecondes: { type: integer }
         renvoiPossibleDansSecondes: { type: integer }
         codeDemo: { type: string, description: Mode démo uniquement (aucun SMS envoyé) }
+        codeDansJournalServeur:
+          type: boolean
+          description: Développement (OTP_PROVIDER=console) ; aucun SMS envoyé, le code est écrit dans le journal du serveur.
     VerificationPin:
       type: object
       required: [valide, message]

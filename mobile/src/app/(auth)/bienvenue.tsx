@@ -84,7 +84,7 @@ export default function Bienvenue () {
                   opacity: pressed || connexionEnCours === compte.cle ? 0.6 : 1
                 })}
               >
-                <Avatar nom={compte.nom} couleur={compte.couleur} tailleCercle={48} />
+                <Avatar nom={compte.nom} tailleCercle={48} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: espace.s, flexWrap: 'wrap' }}>
                     <Texte gras>{compte.nom}</Texte>

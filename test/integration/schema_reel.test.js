@@ -115,6 +115,19 @@ describe('base réelle du 21/11/2026', () => {
     assert.ok(liste.json.esims[0].expire_le)
   })
 
+  test('inscription complète : nom ignoré (display_name absente), statut, filiale et PIN enregistrés', async () => {
+    const telephone = '+237699555003'
+    const inscription = await app.appel('POST', '/api/users/register', {
+      corps: { phoneNumber: telephone, countryResidence: 'CM', displayName: 'Ruth Essomba', residenceStatus: 'NON_RESIDENT', pin: '8264' }
+    })
+    assert.equal(inscription.statut, 201)
+    const ligne = faux.tables.users.find((u) => u.phone_number === telephone)
+    assert.equal('display_name' in ligne, false)
+    assert.deepEqual([ligne.residence_status, ligne.home_orange_affiliate], ['NON_RESIDENT', 'Orange Cameroun'])
+    assert.match(ligne.pin_hash, /^scrypt\$/)
+    assert.equal((await app.appel('POST', '/api/auth/login', { corps: { phoneNumber: telephone, pin: '8264' } })).statut, 200)
+  })
+
   test('audit : seule la colonne absente (details) est ignorée, l\'IP est conservée', async () => {
     faux.tables.audit_log = []
     await journaliserAudit({ entite: 'TEST', action: 'AVEC_DETAILS', extra: { ip_address: '198.51.100.7', details: { a: 1 } } })

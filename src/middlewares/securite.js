@@ -26,7 +26,7 @@ const enTetesSecurite = (req, res, next) => {
   next()
 }
 
-// Origines autorisées : CORS_ORIGINS (localhost:5173 par défaut en développement).
+// Origines autorisées : CORS_ORIGINS (Expo web, localhost:8081, par défaut en développement).
 // Les clients non navigateur (application mobile, serveurs) n'envoient pas d'Origin.
 const optionsCors = {
   origin: (origine, rappel) => rappel(null, !origine || config.corsOrigins.includes(origine)),

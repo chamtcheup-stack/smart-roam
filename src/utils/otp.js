@@ -59,7 +59,9 @@ const FOURNISSEURS = {
   }
 }
 
-// Envoie un nouveau code. Retourne { expireDansSecondes, renvoiPossibleDansSecondes, codeDemo? }.
+// Envoie un nouveau code. Retourne { expireDansSecondes, renvoiPossibleDansSecondes,
+// codeDemo? (démo), codeDansJournalServeur? (développement : l'application
+// indique où lire le code, aucun SMS n'étant envoyé) }.
 const envoyerCode = async (telephone, motif, { maintenant = Date.now() } = {}) => {
   const identifiant = cle(telephone, motif)
   const existant = codes.get(identifiant)
@@ -76,7 +78,8 @@ const envoyerCode = async (telephone, motif, { maintenant = Date.now() } = {}) =
   return {
     expireDansSecondes: DUREE_VALIDITE_MS / 1000,
     renvoiPossibleDansSecondes: DELAI_RENVOI_MS / 1000,
-    ...(config.otp.fournisseur === 'demo' ? { codeDemo: code } : {})
+    ...(config.otp.fournisseur === 'demo' ? { codeDemo: code } : {}),
+    ...(config.otp.fournisseur === 'console' ? { codeDansJournalServeur: true } : {})
   }
 }
 

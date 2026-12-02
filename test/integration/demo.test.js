@@ -250,6 +250,22 @@ describe('vérification du numéro par SMS (OTP)', () => {
     assert.equal((await demanderCode(telephone, 'INSCRIPTION')).statut, 409)
   })
 
+  test('inscription complète : une saisie à corriger ne fait pas perdre le code SMS', async () => {
+    const telephone = '+2250700000079'
+    const sms = await demanderCode(telephone, 'INSCRIPTION')
+    const informations = { phoneNumber: telephone, countryResidence: 'CI', displayName: 'Aya N’Guessan', residenceStatus: 'RESIDENT', otpCode: sms.json.codeDemo }
+
+    const pinTrivial = await app.appel('POST', '/api/users/register', { corps: { ...informations, pin: '1234' } })
+    assert.deepEqual([pinTrivial.statut, pinTrivial.json.champ], [400, 'pin'])
+    const inscription = await app.appel('POST', '/api/users/register', { corps: { ...informations, pin: '7315' } })
+    assert.equal(inscription.statut, 201)
+    assert.equal(inscription.json.user.home_orange_affiliate, 'Orange Côte d\'Ivoire')
+
+    // Compte enregistré dans la base (de démonstration ici) : reconnexion par numéro et PIN.
+    const connexion = await app.appel('POST', '/api/auth/login', { corps: { phoneNumber: telephone, pin: '7315' } })
+    assert.deepEqual([connexion.statut, connexion.json.user.display_name], [200, 'Aya N’Guessan'])
+  })
+
   test('quotas : un code par minute pour un même numéro', async () => {
     const telephone = '+2250700000078'
     assert.equal((await demanderCode(telephone, 'INSCRIPTION')).statut, 200)

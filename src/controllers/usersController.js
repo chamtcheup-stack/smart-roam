@@ -16,13 +16,32 @@ const {
   ErreurBase
 } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
+const { filialeOrange } = require('../utils/filialeOrange')
 const { verrouCompte, cleCompte } = require('../utils/verrouCompte')
 const { estPrivilegie } = require('../middlewares/auth')
 const { genererTokens, determinerRole, revoquerTousTokens } = require('../algorithms/algo10_zeroTrustJWT')
+const { hacherPIN, estPINTrivial } = require('../algorithms/algo11_hachagePIN')
 const { resoudreRegionCloud } = require('../algorithms/algo14_cloisonnementSouverainete')
 const { synchroniserProfilMiroir } = require('../algorithms/algo18_synchronisationMiroir')
 
 const STATUTS_KYC = ['PENDING', 'VERIFIED', 'REJECTED']
+// RESIDENT : le client vit dans son pays de résidence ; NON_RESIDENT : il y
+// séjourne temporairement (études, mission…).
+const STATUTS_RESIDENCE = ['RESIDENT', 'NON_RESIDENT']
+
+// Nom affiché : lettres de tout alphabet, espaces, apostrophes (droite ou
+// typographique, saisie par défaut sur iPhone), points et tirets.
+const REGEX_NOM_AFFICHE = /^\p{L}[\p{L}\p{M}'’ .-]*$/u
+
+const validerNomAffiche = (valeur, { optionnel = false } = {}) => {
+  const saisie = v.chaine(valeur, 'displayName', { min: 2, max: 60, optionnel })
+  if (saisie === undefined) return null
+  const nom = saisie.replace(/\s+/g, ' ')
+  if (!REGEX_NOM_AFFICHE.test(nom)) {
+    throw requeteInvalide('displayName : lettres, espaces, apostrophes, points et tirets uniquement', { champ: 'displayName' })
+  }
+  return nom
+}
 
 // Liste blanche des champs exposés (jamais pin_hash, pin_salt, mfa_secret…).
 const CHAMPS_PROFIL = [
@@ -44,13 +63,28 @@ const chargerUtilisateurActif = async (userId) => {
 
 // ════════════════════════════════════════════
 // POST /api/users/register
-// Créer un nouvel utilisateur (public, limité en débit)
+// Créer un nouvel utilisateur (public, limité en débit). Avec le PIN, le
+// compte est enregistré complet en une seule fois : le client peut ensuite
+// se reconnecter avec son seul numéro et son PIN. Sans PIN (anciennes
+// versions de l'application), il le définit ensuite avec les jetons renvoyés.
 // ════════════════════════════════════════════
 const inscrireUtilisateur = async (req, res) => {
   v.exigerChamps(req.body, ['phoneNumber', 'countryResidence'])
   const telephone = v.telephone(req.body.phoneNumber, 'phoneNumber')
   const paysResidence = v.paysISO(req.body.countryResidence, 'countryResidence')
   const planId = v.identifiant(req.body.planId, 'planId', { optionnel: true }) || null
+  // Informations déclarées par le client.
+  const nomAffiche = validerNomAffiche(req.body.displayName, { optionnel: true })
+  const statutResidence = v.enumeration(req.body.residenceStatus, 'residenceStatus', {
+    optionnel: true,
+    defaut: 'RESIDENT',
+    valeurs: STATUTS_RESIDENCE,
+    message: 'Statut de résidence invalide (RESIDENT ou NON_RESIDENT)'
+  })
+  const pin = v.pin(req.body.pin, 'pin', { optionnel: true }) || null
+  if (pin && estPINTrivial(pin)) {
+    throw requeteInvalide('PIN trop simple : évitez les chiffres identiques et les suites (ex. 0000, 1234)', { champ: 'pin' })
+  }
   // Preuve de possession du numéro : code SMS (POST /api/auth/otp, motif INSCRIPTION).
   const codeOtp = v.chaine(req.body.otpCode, 'otpCode', { optionnel: true, min: 4, max: 10 }) || null
   if (config.otp.obligatoire && !codeOtp) {
@@ -73,21 +107,29 @@ const inscrireUtilisateur = async (req, res) => {
   )
   if (!pays) throw requeteInvalide(`Pays introuvable : ${paysResidence}`, { champ: 'countryResidence' })
 
-  // Code consommé seulement une fois les autres contrôles passés.
+  // Code consommé seulement une fois les autres contrôles passés : une saisie
+  // à corriger (nom, PIN…) ne fait pas perdre le code reçu.
   if (codeOtp) exigerCodeValide(telephone, 'INSCRIPTION', codeOtp)
 
+  // PIN haché avant l'insertion (scrypt, jamais stocké en clair).
+  const empreintePin = pin ? await hacherPIN(pin) : null
+  const filiale = filialeOrange(telephone)
+
   // Colonnes descriptives optionnelles : ignorées si absentes du schéma réel
-  // (ex. user_origin_type), sans empêcher l'inscription.
+  // (ex. user_origin_type, display_name), sans empêcher l'inscription.
   const { data: user, error } = await insererAvecColonnesOptionnelles(supabase, 'users', {
     phone_number: telephone,
     country_of_residence: paysResidence,
     kyc_status: 'PENDING',
     plan_id: planId,
     data_region: pays.data_region || resoudreRegionCloud(paysResidence).region,
-    residence_status: 'RESIDENT',
+    residence_status: statutResidence,
     global_identity_status: 'PENDING_SYNC',
-    user_origin_type: 'ORANGE_NATIVE'
-  }, ['plan_id', 'residence_status', 'global_identity_status', 'user_origin_type'])
+    user_origin_type: 'ORANGE_NATIVE',
+    ...(nomAffiche ? { display_name: nomAffiche } : {}),
+    ...(filiale ? { home_orange_affiliate: filiale } : {}),
+    ...(empreintePin ? { pin_hash: empreintePin.hash, pin_salt: empreintePin.sel } : {})
+  }, ['plan_id', 'residence_status', 'global_identity_status', 'user_origin_type', 'display_name', 'home_orange_affiliate'])
 
   if (error) {
     // Deux inscriptions simultanées du même numéro : la contrainte d'unicité tranche.
@@ -110,19 +152,14 @@ const inscrireUtilisateur = async (req, res) => {
     'création du profil de fraude'
   )
 
-  // Jetons de session : permettent au titulaire de définir son premier PIN.
+  void auditerRequete(req, { userId: user.user_id, entite: 'USER', action: 'COMPTE_CREE' })
+
+  // Jetons de session : connexion immédiate (et premier PIN s'il n'a pas été fourni).
   const tokens = await genererTokens({ userId: user.user_id, role: determinerRole(user) })
 
   return res.status(201).json({
     message: 'Utilisateur créé avec succès',
-    user: {
-      user_id: user.user_id,
-      phone_number: user.phone_number,
-      country_of_residence: user.country_of_residence,
-      kyc_status: user.kyc_status,
-      display_name: user.display_name || null,
-      role: determinerRole(user)
-    },
+    user: { ...profilPublic(user), role: determinerRole(user) },
     tokens
   })
 }
@@ -168,14 +205,9 @@ const rechercherUtilisateur = async (req, res) => {
 // Nom affiché (profil miroir) : { displayName }. Les profils miroir déjà
 // publiés sont resynchronisés (consentements respectés).
 // ════════════════════════════════════════════
-const REGEX_NOM_AFFICHE = /^\p{L}[\p{L}\p{M}' .-]*$/u
-
 const modifierProfil = async (req, res) => {
   const { userId } = req.params
-  const displayName = v.chaine(req.body.displayName, 'displayName', { min: 2, max: 60 })
-  if (!REGEX_NOM_AFFICHE.test(displayName)) {
-    throw requeteInvalide('displayName : lettres, espaces, apostrophes, points et tirets uniquement', { champ: 'displayName' })
-  }
+  const displayName = validerNomAffiche(req.body.displayName)
   if (!(await chargerUtilisateurActif(userId))) throw introuvable('Utilisateur introuvable')
 
   const { data: utilisateur, error } = await supabase
