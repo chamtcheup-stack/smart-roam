@@ -20,6 +20,7 @@ const logger = require('../utils/logger')
 const { donnees, executerSansEchec, estColonneAbsente } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
 const { notifier } = require('../utils/notifications')
+const { parquerNumeros } = require('../utils/cycleNumeros')
 const {
   SEUIL_HAUTE,
   SEUIL_MOYENNE,
@@ -136,15 +137,10 @@ const activerNumeroVirtuel = async (userId, paysDestination, { methode = 'MANUAL
 const activerModeParking = async (userId, paysOrigine) => {
   const maintenant = new Date().toISOString()
 
-  const numeros = donnees(
-    await supabase
-      .from('virtual_number')
-      .update({ status: 'PARKED' })
-      .eq('user_id', userId)
-      .eq('status', 'ACTIVE')
-      .neq('country_iso', paysOrigine)
-      .select('number_id'),
-    'mise en parking des numéros'
+  // parked_at : début du délai de conservation (règle hybride, algo 23).
+  const numeros = await parquerNumeros(
+    (requete) => requete.eq('user_id', userId).eq('status', 'ACTIVE').neq('country_iso', paysOrigine),
+    { maintenant: new Date(maintenant), contexte: 'mise en parking des numéros' }
   )
 
   const voyagesClos = donnees(

@@ -83,6 +83,7 @@ Les numéros français utilisent la plage 06 39 98 xx xx, que l'ARCEP réserve a
 | `OTP_PROVIDER` | **oui en production** | Fournisseur des codes SMS : `aucun` (défaut en production : inscription impossible tant qu'un fournisseur réel n'est pas branché), `simule` (défaut en développement : l'envoi de SMS est payant, le code est renvoyé à l'application dans `codeSimule`), `console` (code écrit dans le journal), `demo` (mode démo). `simule` et `console` sont refusés en production. |
 | `ORANGE_MONEY_PROVIDER` | non | `simule` (seul fournisseur, défaut) : l'API Orange Money est payante ; mandats et paiements reçoivent une référence `OM-…-SIMULE-…`, sans aucun débit réel. |
 | `PUSH_PROVIDER` | non | Notifications push : `expo` (service gratuit d'Expo, défaut) ou `simule` (journal seulement ; défaut en test et en démo). |
+| `EXPO_ACCESS_TOKEN` | si la sécurité renforcée des push est activée | Jeton d'accès Expo (expo.dev → Access tokens), envoyé avec chaque notification push. |
 | `OTP_REQUIRED` | non | Code SMS exigé à l'inscription (`true` par défaut en production et en démo). |
 | `DEMO_MODE` | non | `true` : mode démo (données fictives en mémoire). Refusé en production. |
 | `TRUST_PROXY` | derrière un proxy | `1`, `loopback`… pour que l'IP réelle du client soit utilisée (WAF, limitations). |
@@ -90,7 +91,8 @@ Les numéros français utilisent la plage 06 39 98 xx xx, que l'ARCEP réserve a
 | `PARTNER_TLS_PINS`, `PARTNER_TLS_PINS_EXPIRES_AT` | non | Empreintes SPKI SHA-256 des partenaires (certificate pinning). |
 | `ECB_RATES_ENABLED` | non | Taux de référence BCE pour les paires hors EUR/XAF/XOF (`true` par défaut). |
 | `JIT_INTERVAL_MINUTES` | non | Fréquence du réapprovisionnement automatique des pools DID (`0` = désactivé). |
-| `MAINTENANCE_INTERVAL_MINUTES` | non | Clôture des voyages échus, expiration des forfaits eSIM, purge des sessions, renouvellement des forfaits mensuels, purge des coffres hors connexion échus (`60` par défaut). |
+| `MAINTENANCE_INTERVAL_MINUTES` | non | Purge des sessions, renouvellement des forfaits mensuels, purge des coffres hors connexion échus (`60` par défaut). |
+| `NETTOYAGE_INTERVAL_HEURES` | non | Nettoyage automatique, algo 23 : voyages échus, eSIM expirées, règle hybride des numéros parqués (`24` par défaut, `0` = désactivé). |
 | `SUPABASE_TIMEOUT_MS` | non | Délai maximal d'une requête vers la base (`8000`) : au-delà, réponse 503 au lieu d'une requête bloquée. |
 | `LIMITE_CONNEXIONS_IP_15MIN`, `LIMITE_ECHECS_CONNEXION_IP_15MIN`, `LIMITE_INSCRIPTIONS_IP_HEURE`, `WAF_MAX_REQUETES_SECONDE` | non | Seuils par adresse IP, élevés par défaut : les opérateurs mobiles partagent une IP entre des milliers d'abonnés (CGNAT). |
 | `LOG_FORMAT` | non | `texte` ou `json` (une ligne JSON par évènement, pour un outil de supervision). |
@@ -106,10 +108,11 @@ src/app.js                 construction de l'app : sécurité, WAF, routes, erre
 src/config.js              lecture et validation de l'environnement (seul accès à process.env)
 src/routes/                routeurs Express : authentification, rôles, propriété des données
 src/controllers/           couche HTTP : validation des entrées, appel des algorithmes, réponses
-src/algorithms/            règles métier (algos 01 à 20), indépendantes d'Express
+src/algorithms/            règles métier (algos 01 à 20 et 23), indépendantes d'Express ;
+                           archives/ : anciennes versions conservées (algo 15 avant la règle hybride)
 src/middlewares/           auth (JWT / clé de service), erreurs JSON, sécurité, idempotence
 src/utils/                 validation, accès base, journalisation sans PII, audit, limiteurs
-src/taches/                tâches planifiées : JIT Stock Manager, maintenance
+src/taches/                tâches planifiées : JIT Stock Manager, maintenance, nettoyage quotidien, reçus push
 src/demo/                  mode démo : base en mémoire, données fictives, simulateurs, scénario
 src/outils/                schéma attendu et vérification du schéma réel
 scripts/verifier-schema.js commande « npm run verifier:schema »
@@ -132,11 +135,12 @@ test/                      tests unitaires et d'intégration (node:test, Supabas
 | 12 | Certificate pinning des appels HTTPS sortants | agent HTTPS des partenaires |
 | 13 | Pare-feu applicatif (WAF) | toutes les requêtes |
 | 14 | Souveraineté des données (région cloud) | inscription |
-| 15 · 20 | Attribution de numéro DID, déclaration de voyage | `/api/declarations` |
+| 15 · 20 | Attribution de numéro DID (numéro déjà possédé, puis recyclé, puis nouveau), déclaration de voyage | `/api/declarations` |
 | 16 | Moteur de renvoi d'appels | `/api/forwarding` |
 | 17 | Conversion de devises | `/api/currency` |
 | 18 | Profil miroir et consentements | `/api/mirror` |
 | 19 | JIT Stock Manager (réapprovisionnement) | `/api/stock`, tâche planifiée |
+| 23 | Nettoyage automatique : voyages échus, eSIM expirées, règle hybride des numéros parqués | tâche planifiée quotidienne, `POST /api/demo/maintenance` |
 
 ---
 
@@ -267,14 +271,23 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 
 ## Exploitation
 
-- **Maintenance planifiée** (toutes les 60 min par défaut) :
-  - un voyage confirmé dont la date de retour est dépassée de 2 jours est clôturé ;
-  - un voyage jamais commencé est annulé ;
-  - les numéros devenus inutiles sont mis en parking ;
-  - les forfaits eSIM DAY / WEEK / MONTH échus expirent ;
-  - les sessions expirées sont purgées.
+- **Nettoyage automatique** (algo 23, une fois par jour ; premier passage 5 minutes après le démarrage) :
+  - un voyage confirmé dont la date de retour est dépassée de 3 jours est clôturé ; un voyage jamais commencé est annulé ;
+  - les numéros devenus inutiles sont mis en parking (`parked_at` date le début du délai de conservation) ;
+  - les eSIM échues expirent (`expires_at`, ou durée du forfait DAY / WEEK / MONTH) ;
+  - **règle hybride** des numéros parqués, détaillée ci-dessous.
 
-  Toutes ces mises à jour sont conditionnelles : elles n'écrasent jamais une arrivée détectée entre-temps.
+  Toutes ces mises à jour sont conditionnelles : elles n'écrasent jamais une arrivée détectée entre-temps, et deux serveurs qui nettoient en même temps n'envoient pas deux fois le même rappel.
+- **Règle hybride de conservation des numéros** :
+
+  | Titulaire | Numéro parqué |
+  |---|---|
+  | abonné payant (forfait mensuel ou au voyage) ou `keep_forever` | gardé à vie |
+  | utilisateur Free (forfait gratuit ou aucun) | rappels aux jours 120 et 165 (centre de notifications et push), libéré au jour 180 |
+  | compte supprimé | libéré au jour 730 |
+
+  Libéré = `QUARANTINE` pendant 30 jours : le numéro ne reçoit plus d'appels, mais son titulaire le récupère en déclarant un voyage vers ce pays. Ensuite, `EXPIRED` sans propriétaire : le profil miroir (nom, photo), les règles de renvoi et l'eSIM de l'ancien titulaire sont effacés, et le numéro est réattribuable. À la déclaration d'un voyage, l'algo 15 cherche d'abord le numéro que le voyageur possède déjà dans ce pays (même parqué ou en quarantaine), puis un numéro recyclé, et seulement ensuite un nouveau numéro du stock. Chaque étape est tracée dans l'audit (`NETTOYAGE_AUTO`). L'ancienne version de l'algo 15 est conservée dans [`src/algorithms/archives/`](src/algorithms/archives/).
+- **Maintenance planifiée** (toutes les 60 min par défaut) : sessions expirées purgées, forfaits mensuels renouvelés (Orange Money simulé) ou expirés, coffres hors connexion échus supprimés.
 - **Réapprovisionnement** : dès qu'un pool de numéros atteint 90 %, il est marqué `REORDER_REQUIRED`. La commande est ensuite passée au partenaire en arrière-plan : le pool passe `REORDER_PENDING`, sans risque de double commande. En cas d'échec, le JIT planifié retente.
 - **Fraude avérée** : le numéro est suspendu et **toutes les sessions du compte sont fermées** (un téléphone volé est déconnecté). Le support consulte l'alerte et lève la suspension par l'API.
 - **Concurrence** : les conversions, déclarations et provisionings eSIM d'un même utilisateur sont exécutés l'un après l'autre (contrôle anti-fraude non contournable par des requêtes simultanées).
@@ -321,6 +334,8 @@ Améliorations de la base, déjà appliquées : [`database/migrations/002_amelio
 
 Notifications et photos, déjà appliquées le 3 décembre 2026 : [`database/migrations/003_notifications_photos.sql`](database/migrations/003_notifications_photos.sql). Ce script crée la table `notification` (centre de notifications, RLS activée) et l'espace de stockage privé `avatars` (2 Mo, JPEG / PNG / WebP). Le serveur crée aussi cet espace au premier envoi s'il manque ; sans la table, les notifications push restent envoyées.
 
+Règle hybride des numéros, déjà présente dans la base (colonnes ajoutées directement dans Supabase le 3 décembre 2026) : [`database/migrations/004_regle_hybride_numeros.sql`](database/migrations/004_regle_hybride_numeros.sql) la décrit pour recréer une base identique (`parked_at`, `released_at`, `quarantine_until`, `warning_1_sent_at`, `warning_2_sent_at`, `keep_forever`, statut `QUARANTINE`). Sans ces colonnes, le nettoyage le signale et conserve les numéros parqués comme avant.
+
 Le schéma minimal attendu pour une base neuve reste décrit dans [`database/schema_attendu.sql`](database/schema_attendu.sql), **déduit du code**.
 
 **Avant la mise en production, lancez `npm run verifier:schema`.** La commande compare votre base à ce que le code attend.
@@ -360,7 +375,7 @@ Le backend s'adapte au schéma réel : une colonne optionnelle absente est simpl
 | Envoi des SMS (codes OTP) | mécanisme complet ; service payant **simulé** en développement (`OTP_PROVIDER=simule`, code renvoyé à l'application) ; aucun fournisseur réel en production | brancher l'API SMS (ex. Orange) dans `src/utils/otp.js` |
 | Paiements Orange Money (forfaits, voyages, conversions, renouvellements) | **simulés** (`src/utils/orangeMoney.js` : références `OM-…-SIMULE-…`, aucun débit) | remplacer le fournisseur `simule` par les appels à l'API Orange Money (mêmes entrées et sorties) |
 | SM-DP+ (eSIM) et commandes aux partenaires MVNO | **simulés** (avertissement journalisé) | intégrations GSMA ES2+ et API partenaires (avec `creerAgentHttpsEpingle`) |
-| Notifications push | service Expo (gratuit) ; exige une version de développement de l'application avec un projet EAS (`projectId`) : indisponibles dans Expo Go sur Android et sur le web | configurer EAS (`eas init`) ; le centre de notifications fonctionne partout |
+| Notifications push | service Expo branché (envoi, reçus de livraison vérifiés toutes les 30 minutes, appareils désinscrits oubliés, jeton retiré à la déconnexion) ; l'application doit être une version de développement liée à un projet EAS, avec Firebase pour Android | suivre [`mobile/README.md`](mobile/README.md#notifications-push--mise-en-route) ; le centre de notifications fonctionne partout |
 | Pièces d'identité par pays | `country.kyc_requirements` vide dans la base réelle : liste générique affichée | renseigner les pièces de chaque régulateur depuis l'espace support |
 | Pays de l'adresse IP | fourni par le client (`paysIP`) | GeoIP côté serveur |
 | Limiteurs, verrous, WAF, idempotence, révocations, codes OTP, suggestions refusées, exclusion par utilisateur | en mémoire (un processus) | magasin partagé (Redis) en multi-instances |
@@ -378,7 +393,7 @@ npm test
 
 La suite comprend :
 
-- des tests unitaires (utilitaires et 20 algorithmes) ;
+- des tests unitaires (utilitaires, algorithmes, règle hybride des numéros, service push Expo simulé) ;
 - des tests d'intégration HTTP : socle, authentification, parcours métier, reproduction du schéma réel ;
 - le mode démo : scénario complet joué deux fois, outils de simulation, OTP, garde-fous ;
 - le **contrat d'API** (`test/integration/contrat.test.js`) : chaque réponse du scénario et d'opérations complémentaires est validée contre `docs/openapi.yaml`, et chaque réponse documentée doit être couverte au moins une fois.

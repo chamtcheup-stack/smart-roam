@@ -16,7 +16,7 @@ const {
   ErreurBase
 } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
-const { notifier } = require('../utils/notifications')
+const { notifier, retirerJetonsPush } = require('../utils/notifications')
 const { filialeOrange } = require('../utils/filialeOrange')
 const { lireForfait, estPayant, souscrireForfait } = require('../utils/forfaits')
 const { exigerCompte } = require('../utils/orangeMoney')
@@ -24,6 +24,7 @@ const { exigerCompte } = require('../utils/orangeMoney')
 // vit dans son pays de résidence (RESIDENT), ou ailleurs comme expatrié,
 // étudiant ou nomade numérique (current_residence_country : pays de vie actuel).
 const { STATUTS_RESIDENCE, declarerResidence } = require('../utils/residence')
+const { parquerNumeros } = require('../utils/cycleNumeros')
 const { verrouCompte, cleCompte } = require('../utils/verrouCompte')
 const { estPrivilegie } = require('../middlewares/auth')
 const { genererTokens, determinerRole, revoquerTousTokens } = require('../algorithms/algo10_zeroTrustJWT')
@@ -390,14 +391,21 @@ const supprimerUtilisateur = async (req, res) => {
     'effacement du nom et de la photo du compte supprimé'
   )
 
-  // Plus aucun appel routé vers un compte supprimé.
-  await executerSansEchec(
-    supabase.from('virtual_number').update({ status: 'PARKED' }).eq('user_id', userId).in('status', ['ACTIVE', 'AWAITING_ARRIVAL']),
-    'mise en parking des numéros du compte supprimé'
-  )
+  // Plus aucun appel routé vers un compte supprimé. Les numéros restent
+  // réservés 730 jours (règle hybride, algo 23) avant d'être remis en circulation.
+  try {
+    await parquerNumeros(
+      (requete) => requete.eq('user_id', userId).in('status', ['ACTIVE', 'AWAITING_ARRIVAL']),
+      { contexte: 'mise en parking des numéros du compte supprimé' }
+    )
+  } catch (erreur) {
+    logger.warn('Opération secondaire échouée : mise en parking des numéros du compte supprimé', erreur)
+  }
 
-  // Toutes les sessions du compte sont révoquées immédiatement.
+  // Toutes les sessions du compte sont révoquées immédiatement, et plus
+  // aucune notification push n'est envoyée à ses appareils.
   await revoquerTousTokens(userId)
+  await retirerJetonsPush(userId)
   void auditerRequete(req, { userId, entite: 'USER', action: 'COMPTE_SUPPRIME' })
 
   return res.status(200).json({ message: 'Utilisateur supprimé avec succès' })

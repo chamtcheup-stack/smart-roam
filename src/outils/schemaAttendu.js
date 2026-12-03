@@ -61,7 +61,14 @@ const SCHEMA_ATTENDU = Object.freeze([
       status: true, is_permanent_owner: true, activated_at: true, suspended_at: true,
       mirror_display_name: true, mirror_avatar_url: true, mirror_synced_at: true, created_at: true,
       activation_mode: 'mode d\'activation (signaux, prédiction) non conservé',
-      last_used_at: 'date du dernier appel reçu non conservée'
+      last_used_at: 'date du dernier appel reçu non conservée',
+      is_offline_mode: 'mode hors connexion du numéro non signalé',
+      parked_at: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance',
+      released_at: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance',
+      quarantine_until: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance',
+      warning_1_sent_at: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance',
+      warning_2_sent_at: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance',
+      keep_forever: 'règle hybride (algo 23) inactive : numéros parqués conservés sans échéance'
     }
   },
   {
@@ -96,7 +103,7 @@ const SCHEMA_ATTENDU = Object.freeze([
   {
     table: 'esim_profile',
     colonnes: {
-      user_id: true, number_id: true, iccid: true, country_iso: true, plan_type: true,
+      esim_id: true, user_id: true, number_id: true, iccid: true, country_iso: true, plan_type: true,
       data_quota_mb: true, data_used_mb: true, status: true, activated_at: true,
       provider_id: 'partenaire de chaque eSIM non enregistré',
       expires_at: 'échéance des forfaits eSIM calculée, non enregistrée'
@@ -230,6 +237,7 @@ const SCHEMA_ATTENDU = Object.freeze([
     optionnelle: 'journal d\'audit désactivé',
     colonnes: {
       user_id: true, entity_type: true, action: true, actor_type: true,
+      entity_id: 'élément concerné (voyage, numéro, eSIM) non conservé dans l\'audit',
       ip_address: 'adresse IP non conservée dans l\'audit',
       data_region: 'région de stockage non conservée dans l\'audit',
       details: 'détails des alertes de certificate pinning non conservés'

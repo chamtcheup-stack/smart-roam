@@ -824,6 +824,11 @@ paths:
     post:
       tags: [Déclarations]
       summary: Déclarer un voyage (attribue le numéro virtuel du pays)
+      description: |
+        Numéro attribué (algo 15) dans cet ordre : celui que le voyageur possède
+        déjà dans ce pays (même parqué ou en quarantaine : il le récupère), sinon
+        un numéro recyclé (sorti de quarantaine, sans rien de l'ancien titulaire),
+        sinon un nouveau numéro du stock.
       parameters:
         - $ref: '#/components/parameters/CleIdempotence'
       requestBody:
@@ -1930,7 +1935,14 @@ components:
       properties:
         pays: { type: array, items: { $ref: '#/components/schemas/Pays' } }
         total: { type: integer }
-    StatutNumero: { type: string, enum: [AWAITING_ARRIVAL, ACTIVE, PARKED, SUSPENDED, RESERVED, EXPIRED] }
+    StatutNumero:
+      type: string
+      enum: [AWAITING_ARRIVAL, ACTIVE, PARKED, QUARANTINE, SUSPENDED, RESERVED, EXPIRED]
+      description: |
+        Règle hybride (algo 23) : un numéro parqué est gardé à vie pour un abonné
+        payant (ou keep_forever) ; pour un utilisateur Free, rappels aux jours 120
+        et 165, puis QUARANTINE au jour 180 (30 jours, encore récupérable par son
+        propriétaire), puis EXPIRED sans propriétaire (réattribuable).
     NumeroVirtuel:
       type: object
       required: [number_id, user_id, did_number, country_iso, status]
@@ -1949,6 +1961,13 @@ components:
         mirror_synced_at: { type: [string, 'null'] }
         activation_mode: { type: [string, 'null'], description: 'AUTO (signaux), PREDICTIVE (prédiction acceptée) ou MANUAL' }
         last_used_at: { type: [string, 'null'], description: Dernier appel reçu }
+        is_offline_mode: { type: [boolean, 'null'], description: Coffre hors connexion préparé pour ce numéro }
+        parked_at: { type: [string, 'null'], description: Mise en parking (début du délai de conservation) }
+        warning_1_sent_at: { type: [string, 'null'], description: Rappel du jour 120 envoyé (utilisateur Free) }
+        warning_2_sent_at: { type: [string, 'null'], description: Rappel du jour 165 envoyé (utilisateur Free) }
+        released_at: { type: [string, 'null'], description: Libération (entrée en quarantaine) }
+        quarantine_until: { type: [string, 'null'], description: Fin de la quarantaine ; jusque-là, le propriétaire peut le récupérer }
+        keep_forever: { type: [boolean, 'null'], description: Conservé à vie, quel que soit le forfait }
         created_at: { type: [string, 'null'] }
     PageNumeros:
       allOf:
@@ -2165,6 +2184,8 @@ components:
             enAttenteArrivee: { $ref: '#/components/schemas/Compteur' }
             suspendus: { $ref: '#/components/schemas/Compteur' }
             enParking: { $ref: '#/components/schemas/Compteur' }
+            enQuarantaine: { $ref: '#/components/schemas/Compteur' }
+            recyclables: { $ref: '#/components/schemas/Compteur' }
         predictions:
           type: object
           properties:
@@ -2596,21 +2617,37 @@ components:
             - type: 'null'
     RapportMaintenance:
       type: object
-      required: [message, rapport]
+      required: [message, rapport, nettoyage]
       properties:
         message: { type: string }
         rapport:
           type: object
-          required: [voyages, esimExpirees, sessionsPurgees]
+          description: Maintenance (chaque heure) ; null pour une étape en échec.
+          required: [sessionsPurgees, abonnements, coffresPurges]
           properties:
-            voyages:
+            sessionsPurgees: { type: [integer, 'null'] }
+            abonnements:
               type: [object, 'null']
               properties:
-                voyagesTermines: { type: integer }
-                voyagesAnnules: { type: integer }
-                numerosParkes: { type: integer }
-            esimExpirees: { type: [integer, 'null'] }
-            sessionsPurgees: { type: [integer, 'null'] }
+                renouveles: { type: integer }
+                expires: { type: integer }
+            coffresPurges: { type: [integer, 'null'] }
+        nettoyage: { $ref: '#/components/schemas/BilanNettoyage' }
+    BilanNettoyage:
+      type: object
+      description: Nettoyage automatique (algo 23, chaque jour).
+      required: [voyagesClotures, voyagesAnnules, numerosParques, esimExpirees, parkingsDates, rappels, misEnQuarantaine, rendusReutilisables, regleHybride, erreurs]
+      properties:
+        voyagesClotures: { type: integer, description: 'Retour dépassé de 3 jours : COMPLETED' }
+        voyagesAnnules: { type: integer, description: Jamais commencés (retour dépassé, ou départ dépassé de 30 jours sans retour) }
+        numerosParques: { type: integer }
+        esimExpirees: { type: integer }
+        parkingsDates: { type: integer, description: Numéros parqués avant la règle hybride, dont le délai commence maintenant }
+        rappels: { type: integer, description: Rappels des jours 120 et 165 (utilisateurs Free) }
+        misEnQuarantaine: { type: integer }
+        rendusReutilisables: { type: integer, description: Fins de quarantaine (numéros réattribuables) }
+        regleHybride: { type: string, enum: [ACTIVE, INACTIVE, NON_VERIFIEE], description: 'INACTIVE : colonnes du cycle absentes de la base' }
+        erreurs: { type: integer }
     EtatDemo:
       type: object
       required: [mode, reinitialiseeLe, utilisateurs, voyages, numeros, esimActives, transactions, alertesFraude, stocks, evenementsAudit, derniersEvenements]

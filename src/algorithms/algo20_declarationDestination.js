@@ -82,8 +82,10 @@ const enregistrerDeclaration = async (userId, paysISO, dateDepart, dateRetour, n
 }
 
 // Un nouveau numéro (pays sans numéro déjà détenu) doit tenir dans le forfait.
+// Un numéro en quarantaine a été libéré : le récupérer compte comme un nouveau.
 const verifierForfait = async (userId, paysISO) => {
-  if (await chercherNumeroPersistant(userId, paysISO)) return
+  const existant = await chercherNumeroPersistant(userId, paysISO)
+  if (existant && existant.status !== 'QUARANTINE') return
   const limite = await verifierLimiteNumeros(userId)
   if (limite.autorise) return
   throw interdit(

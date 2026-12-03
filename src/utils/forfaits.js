@@ -19,6 +19,7 @@ const { exigerCompte, creerMandat, debiter } = require('./orangeMoney')
 const { notifier, montantLisible } = require('./notifications')
 
 const ORDRE_FACTURATION = Object.freeze({ FREE: 0, PER_TRIP: 1, MONTHLY: 2 })
+const STATUTS_NUMEROS_DETENUS = Object.freeze(['AWAITING_ARRIVAL', 'ACTIVE', 'SUSPENDED', 'PARKED', 'RESERVED'])
 
 // Représentation publique d'un forfait (API /api/forfaits, abonnement).
 const forfaitPublic = (forfait) => ({
@@ -161,11 +162,12 @@ const verifierLimiteNumeros = async (userId) => {
   const forfait = utilisateur ? await lireForfait(utilisateur.plan_id, { actifSeulement: false }) : null
   if (!forfait) return { autorise: true, forfait: null }
   const maximum = Number(forfait.max_virtual_numbers) || 1
+  // Numéros détenus : ni rendus au stock (EXPIRED) ni libérés (QUARANTINE, algo 23).
   const { count, error } = await supabase
     .from('virtual_number')
     .select('*', { count: 'exact', head: true })
     .eq('user_id', userId)
-    .neq('status', 'EXPIRED')
+    .in('status', STATUTS_NUMEROS_DETENUS)
   if (error) throw new ErreurBase('comptage des numéros du compte', error)
   const detenus = count || 0
   return { autorise: detenus < maximum, forfait, detenus, maximum }

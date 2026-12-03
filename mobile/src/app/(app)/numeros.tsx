@@ -1,12 +1,22 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { messageErreur } from '../../api/client'
-import { useActualiserTout, useNumeros } from '../../api/requetes'
+import { useAbonnement, useActualiserTout, useNumeros } from '../../api/requetes'
 import { Badge, Bouton, Carte, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Texte, Titre } from '../../ui/composants'
+import { conservationNumero } from '../../utils/numeros'
+import type { Forfait, NumeroVirtuel } from '../../api/types'
 import { drapeau, formaterDate, formaterTelephone, nomPays, statutNumero } from '../../utils/format'
+
+// Règle hybride : ce que deviendra un numéro parqué ou libéré.
+function MessageConservation ({ numero, facturation }: { numero: NumeroVirtuel; facturation: Forfait['facturation'] | null }) {
+  const conservation = conservationNumero(numero, facturation)
+  return <Message texte={conservation?.texte} ton={conservation?.ton} />
+}
 
 export default function Numeros () {
   const numeros = useNumeros()
+  const abonnement = useAbonnement()
+  const facturation = abonnement.data?.forfait?.facturation ?? null
   const actualiserTout = useActualiserTout()
   const [actualisation, setActualisation] = useState(false)
 
@@ -36,6 +46,7 @@ export default function Numeros () {
           <Ligne libelle='Pays' valeur={nomPays(numero.country_iso)} />
           {numero.mirror_display_name ? <Ligne libelle='Nom affiché' valeur={numero.mirror_display_name} /> : null}
           {numero.activated_at ? <Ligne libelle='Dernière activation' valeur={formaterDate(numero.activated_at)} /> : null}
+          <MessageConservation numero={numero} facturation={facturation} />
           <Bouton compact variante='secondaire' titre='Renvois, profil miroir, eSIM' icone='settings-outline' surAppui={() => router.push(`/numero/${numero.number_id}`)} />
         </Carte>
       ))}

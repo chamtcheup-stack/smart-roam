@@ -111,6 +111,39 @@ const insererAvecColonnesOptionnelles = async (client, table, ligne, colonnesOpt
   return { data: null, error: { code: 'PGRST204', message: `Insertion impossible dans ${table} : colonnes absentes` } }
 }
 
+// Mise à jour conditionnelle qui ignore UNIQUEMENT les colonnes optionnelles
+// absentes du schéma réel (même règle que l'insertion ci-dessus). filtrer
+// reçoit la requête de mise à jour et y ajoute ses conditions (.eq(), .in()…) ;
+// les conditions ne doivent porter que sur des colonnes indispensables.
+// Retourne { data: lignes modifiées, error }.
+const mettreAJourAvecColonnesOptionnelles = async (client, table, champs, colonnesOptionnelles, filtrer) => {
+  if (!colonnesAbsentesConnues.has(table)) colonnesAbsentesConnues.set(table, new Set())
+  const absentes = colonnesAbsentesConnues.get(table)
+  let courants = retirerColonnes(champs, absentes)
+  let repliGlobalFait = false
+
+  for (let essai = 0; essai <= colonnesOptionnelles.length + 1; essai++) {
+    const resultat = await filtrer(client.from(table).update(courants)).select()
+    if (!resultat.error || !estColonneAbsente(resultat.error)) return resultat
+
+    const colonne = extraireColonneAbsente(resultat.error)
+    if (colonne && colonnesOptionnelles.includes(colonne) && colonne in courants) {
+      absentes.add(colonne)
+      logger.warn(`Table ${table} : colonne optionnelle « ${colonne} » absente du schéma, ignorée`)
+      courants = retirerColonnes(courants, new Set([colonne]))
+      continue
+    }
+    if (!colonne && !repliGlobalFait && colonnesOptionnelles.some((nom) => nom in courants)) {
+      repliGlobalFait = true
+      logger.warn(`Table ${table} : colonne absente non identifiée, mise à jour sans les colonnes optionnelles`)
+      courants = retirerColonnes(courants, new Set(colonnesOptionnelles))
+      continue
+    }
+    return resultat
+  }
+  return { data: null, error: { code: 'PGRST204', message: `Mise à jour impossible dans ${table} : colonnes absentes` } }
+}
+
 // Exécute une requête de liste créée avec select(..., { count: 'exact' })
 // sur la page demandée : { lignes, total }.
 const paginer = async (requete, { limit, offset }, contexte) => {
@@ -144,6 +177,7 @@ module.exports = {
   estViolationUnicite,
   estIncompatibiliteSchema,
   insererAvecColonnesOptionnelles,
+  mettreAJourAvecColonnesOptionnelles,
   extraireColonneAbsente,
   paginer,
   executerSansEchec

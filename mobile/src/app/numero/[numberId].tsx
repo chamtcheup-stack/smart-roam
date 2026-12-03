@@ -3,7 +3,8 @@ import { Redirect, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
-import { useActualiserTout, useConsentements, useDeclarations, useEsims, useNumeros, useRegles } from '../../api/requetes'
+import { useAbonnement, useActualiserTout, useConsentements, useDeclarations, useEsims, useNumeros, useRegles } from '../../api/requetes'
+import { conservationNumero } from '../../utils/numeros'
 import { api } from '../../api/services'
 import type { ActionRenvoi, Condition, NumeroVirtuel, RegleRenvoi, ResultatAppel } from '../../api/types'
 import { useSession } from '../../session/SessionContext'
@@ -28,6 +29,7 @@ const EXPLICATIONS_STATUT: Record<string, string> = {
   AWAITING_ARRIVAL: 'Il s\'activera automatiquement dès votre arrivée dans le pays.',
   ACTIVE: 'Il reçoit vos appels selon vos règles de renvoi.',
   PARKED: 'En parking : conservé pour votre prochain voyage, il ne reçoit pas d\'appels.',
+  QUARANTINE: 'Libéré : il ne reçoit plus d\'appels, mais il vous revient si vous déclarez un voyage vers ce pays avant la fin de la quarantaine.',
   SUSPENDED: 'Suspendu par sécurité après une activité inhabituelle : contactez le support Orange.',
   RESERVED: 'Réservé pour vous : il sera prêt à votre prochain voyage dans ce pays.',
   EXPIRED: 'Ce numéro n\'est plus attribué.'
@@ -37,9 +39,12 @@ export default function DetailNumero () {
   const { session } = useSession()
   const { numberId } = useLocalSearchParams<{ numberId: string }>()
   const numeros = useNumeros()
+  const abonnement = useAbonnement()
   if (!session) return <Redirect href='/bienvenue' />
 
   const numero = (numeros.data || []).find((n) => n.number_id === numberId)
+  // Règle hybride : ce que deviendra ce numéro s'il est parqué ou libéré.
+  const conservation = numero ? conservationNumero(numero, abonnement.data?.forfait?.facturation ?? null) : null
   if (numeros.isPending) return <Ecran enTeteNavigation><Chargement /></Ecran>
   if (!numero) return <Ecran enTeteNavigation><Message texte='Numéro introuvable.' ton='danger' /></Ecran>
 
@@ -49,6 +54,7 @@ export default function DetailNumero () {
         <Titre niveau={2}>{drapeau(numero.country_iso)} {formaterTelephone(numero.did_number)}</Titre>
         <Rangee><Badge {...statutNumero(numero.status)} /><Texte secondaire>{nomPays(numero.country_iso)}</Texte></Rangee>
         <Texte secondaire>{EXPLICATIONS_STATUT[numero.status] || ''}</Texte>
+        <Message texte={conservation?.texte} ton={conservation?.ton} />
         {numero.last_used_at ? <Ligne libelle='Dernier appel reçu' valeur={formaterDateHeure(numero.last_used_at)} /> : null}
       </Carte>
       <SectionRenvois numero={numero} />

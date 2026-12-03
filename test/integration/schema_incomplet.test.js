@@ -22,7 +22,9 @@ const MANQUANTES = {
   country: ['roaming_zone'],
   travel_history: ['created_at'],
   mvno_partner: ['coverage_score', 'latency_ms', 'cost_per_day_xaf', 'api_endpoint'],
-  audit_log: ['details']
+  audit_log: ['details'],
+  // Colonnes de la règle hybride (algo 23), ajoutées après le 21/11/2026.
+  virtual_number: ['parked_at', 'released_at', 'quarantine_until', 'warning_1_sent_at', 'warning_2_sent_at', 'keep_forever']
 }
 const schemaReel = Object.fromEntries(SCHEMA_ATTENDU.map(({ table, colonnes }) => [
   table,
@@ -55,6 +57,7 @@ faux.forcerErreur('session', { code: 'PGRST205', message: 'Could not find the ta
 const { verifierSchema } = requerir('src/outils/verificationSchema')
 const { journaliserAudit } = requerir('src/utils/audit')
 const { executerMaintenance } = requerir('src/taches/maintenance')
+const { nettoyageAutomatique } = requerir('src/algorithms/algo23_nettoyageAutomatique')
 
 let app
 before(async () => { app = await demarrerApp(requerir) })
@@ -139,11 +142,15 @@ describe('base incomplète du 21/11/2026', () => {
     ])
   })
 
-  test('maintenance : expiration des eSIM sur activated_at, table session absente tolérée', async () => {
+  test('maintenance et nettoyage : table session absente tolérée, règle hybride inactive sans ses colonnes', async () => {
     const rapport = await executerMaintenance()
-    assert.equal(typeof rapport.esimExpirees, 'number')
     assert.equal(rapport.sessionsPurgees, 0)
-    assert.ok(rapport.voyages)
+    // Parqué avant la règle hybride : conservé, sans erreur.
+    faux.tables.virtual_number.push({ number_id: 'n0000000-0000-4000-8000-000000000001', user_id: null, did_number: '+33700000900', country_iso: 'FR', status: 'PARKED' })
+    const bilan = await nettoyageAutomatique()
+    assert.deepEqual([bilan.regleHybride, bilan.erreurs, bilan.misEnQuarantaine], ['INACTIVE', 0, 0])
+    assert.equal(typeof bilan.esimExpirees, 'number')
+    assert.equal(faux.tables.virtual_number.at(-1).status, 'PARKED')
   })
 
   test('clé publishable : avertissement au démarrage du serveur', () => {

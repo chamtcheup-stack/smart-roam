@@ -4,7 +4,7 @@ const supabase = require('../supabase')
 const v = require('../utils/validation')
 const logger = require('../utils/logger')
 const { introuvable, requeteInvalide, interdit, conflit, tropDeRequetes } = require('../utils/http')
-const { donnees, estTableAbsente, estColonneAbsente, ErreurBase } = require('../utils/db')
+const { donnees, estTableAbsente, estColonneAbsente, mettreAJourAvecColonnesOptionnelles, ErreurBase } = require('../utils/db')
 const { verrouCompte, cleCompte, cleTelephone } = require('../utils/verrouCompte')
 const { auditerRequete } = require('../utils/audit')
 const { notifier } = require('../utils/notifications')
@@ -263,14 +263,15 @@ const reactiverNumero = async (req, res) => {
   const voyage = voyages[0]
   const statut = !voyage ? 'PARKED' : (voyage.status === 'CONFIRMED' ? 'ACTIVE' : 'AWAITING_ARRIVAL')
 
-  // Mise à jour conditionnelle : aucun changement concurrent écrasé.
+  // Mise à jour conditionnelle : aucun changement concurrent écrasé. Remis en
+  // parking : parked_at date le début de la conservation (algo 23).
   const lignes = donnees(
-    await supabase
-      .from('virtual_number')
-      .update({ status: statut, suspended_at: null })
-      .eq('number_id', numberId)
-      .eq('status', 'SUSPENDED')
-      .select(),
+    await mettreAJourAvecColonnesOptionnelles(
+      supabase, 'virtual_number',
+      { status: statut, suspended_at: null, ...(statut === 'PARKED' ? { parked_at: new Date().toISOString() } : {}) },
+      ['parked_at'],
+      (requete) => requete.eq('number_id', numberId).eq('status', 'SUSPENDED')
+    ),
     'levée de la suspension'
   ) || []
   if (lignes.length === 0) throw conflit('Le numéro a été modifié entre-temps : réessayez')

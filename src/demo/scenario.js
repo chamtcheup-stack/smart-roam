@@ -375,14 +375,15 @@ const ETAPES = [
   },
   {
     id: 'maintenance',
-    titre: 'Tâches automatiques (chaque heure en production)',
-    contexte: 'Clôture des voyages échus, expiration des forfaits eSIM, purge des sessions périmées.',
+    titre: 'Tâches automatiques (nettoyage chaque jour, maintenance chaque heure en production)',
+    contexte: 'Voyages échus clôturés, eSIM expirées, règle hybride des numéros parqués (rappels, quarantaine, remise en circulation), sessions purgées.',
     executer: async ({ appel }) => {
-      const { rapport } = attendre(await appel('POST', '/api/demo/maintenance'), 200, 'Maintenance')
-      const voyages = rapport.voyages || {}
+      const { rapport, nettoyage } = attendre(await appel('POST', '/api/demo/maintenance'), 200, 'Maintenance')
       return [
-        `Voyages clôturés : ${voyages.voyagesTermines || 0} · annulés : ${voyages.voyagesAnnules || 0} · ` +
-        `forfaits eSIM expirés : ${rapport.esimExpirees || 0} · sessions purgées : ${rapport.sessionsPurgees || 0}`
+        `Voyages clôturés : ${nettoyage.voyagesClotures} · annulés : ${nettoyage.voyagesAnnules} · ` +
+        `forfaits eSIM expirés : ${nettoyage.esimExpirees} · sessions purgées : ${rapport.sessionsPurgees || 0}`,
+        `Numéros parqués : ${nettoyage.rappels} rappel(s), ${nettoyage.misEnQuarantaine} mis en quarantaine, ` +
+        `${nettoyage.rendusReutilisables} remis en circulation (règle hybride ${nettoyage.regleHybride === 'ACTIVE' ? 'active' : 'inactive'})`
       ]
     }
   }

@@ -1732,7 +1732,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Déclarer un voyage (attribue le numéro virtuel du pays) */
+        /**
+         * Déclarer un voyage (attribue le numéro virtuel du pays)
+         * @description Numéro attribué (algo 15) dans cet ordre : celui que le voyageur possède
+         *     déjà dans ce pays (même parqué ou en quarantaine : il le récupère), sinon
+         *     un numéro recyclé (sorti de quarantaine, sans rien de l'ancien titulaire),
+         *     sinon un nouveau numéro du stock.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3850,8 +3856,14 @@ export interface components {
             pays: components["schemas"]["Pays"][];
             total: number;
         };
-        /** @enum {string} */
-        StatutNumero: "AWAITING_ARRIVAL" | "ACTIVE" | "PARKED" | "SUSPENDED" | "RESERVED" | "EXPIRED";
+        /**
+         * @description Règle hybride (algo 23) : un numéro parqué est gardé à vie pour un abonné
+         *     payant (ou keep_forever) ; pour un utilisateur Free, rappels aux jours 120
+         *     et 165, puis QUARANTINE au jour 180 (30 jours, encore récupérable par son
+         *     propriétaire), puis EXPIRED sans propriétaire (réattribuable).
+         * @enum {string}
+         */
+        StatutNumero: "AWAITING_ARRIVAL" | "ACTIVE" | "PARKED" | "QUARANTINE" | "SUSPENDED" | "RESERVED" | "EXPIRED";
         NumeroVirtuel: {
             number_id: string;
             user_id: string;
@@ -3870,6 +3882,20 @@ export interface components {
             activation_mode?: string | null;
             /** @description Dernier appel reçu */
             last_used_at?: string | null;
+            /** @description Coffre hors connexion préparé pour ce numéro */
+            is_offline_mode?: boolean | null;
+            /** @description Mise en parking (début du délai de conservation) */
+            parked_at?: string | null;
+            /** @description Rappel du jour 120 envoyé (utilisateur Free) */
+            warning_1_sent_at?: string | null;
+            /** @description Rappel du jour 165 envoyé (utilisateur Free) */
+            warning_2_sent_at?: string | null;
+            /** @description Libération (entrée en quarantaine) */
+            released_at?: string | null;
+            /** @description Fin de la quarantaine ; jusque-là */
+            quarantine_until?: string | null;
+            /** @description Conservé à vie */
+            keep_forever?: boolean | null;
             created_at?: string | null;
         };
         PageNumeros: components["schemas"]["Page"] & {
@@ -4036,6 +4062,8 @@ export interface components {
                 enAttenteArrivee?: components["schemas"]["Compteur"];
                 suspendus?: components["schemas"]["Compteur"];
                 enParking?: components["schemas"]["Compteur"];
+                enQuarantaine?: components["schemas"]["Compteur"];
+                recyclables?: components["schemas"]["Compteur"];
             };
             predictions: {
                 total?: components["schemas"]["Compteur"];
@@ -4416,15 +4444,38 @@ export interface components {
         };
         RapportMaintenance: {
             message: string;
+            /** @description Maintenance (chaque heure) ; null pour une étape en échec. */
             rapport: {
-                voyages: {
-                    voyagesTermines?: number;
-                    voyagesAnnules?: number;
-                    numerosParkes?: number;
-                } | null;
-                esimExpirees: number | null;
                 sessionsPurgees: number | null;
+                abonnements: {
+                    renouveles?: number;
+                    expires?: number;
+                } | null;
+                coffresPurges: number | null;
             };
+            nettoyage: components["schemas"]["BilanNettoyage"];
+        };
+        /** @description Nettoyage automatique (algo 23, chaque jour). */
+        BilanNettoyage: {
+            /** @description Retour dépassé de 3 jours : COMPLETED */
+            voyagesClotures: number;
+            /** @description Jamais commencés (retour dépassé */
+            voyagesAnnules: number;
+            numerosParques: number;
+            esimExpirees: number;
+            /** @description Numéros parqués avant la règle hybride */
+            parkingsDates: number;
+            /** @description Rappels des jours 120 et 165 (utilisateurs Free) */
+            rappels: number;
+            misEnQuarantaine: number;
+            /** @description Fins de quarantaine (numéros réattribuables) */
+            rendusReutilisables: number;
+            /**
+             * @description INACTIVE : colonnes du cycle absentes de la base
+             * @enum {string}
+             */
+            regleHybride: "ACTIVE" | "INACTIVE" | "NON_VERIFIEE";
+            erreurs: number;
         };
         EtatDemo: {
             /** @enum {string} */

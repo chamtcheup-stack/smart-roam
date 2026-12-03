@@ -13,6 +13,7 @@ const { MOTIFS, envoyerCode, exigerCodeValide } = require('../utils/otp')
 const { verifierPINUtilisateur, sauvegarderHash, estPINTrivial } = require('../algorithms/algo11_hachagePIN')
 const { enregistrerAppareil } = require('../algorithms/algo07_detectionFraude')
 const { verifierTOTP } = require('../utils/totp')
+const { retirerJetonsPush } = require('../utils/notifications')
 const { dechiffrerAuRepos } = require('../utils/chiffrementRepos')
 const {
   genererTokens,
@@ -151,6 +152,8 @@ const rafraichir = async (req, res) => {
 const deconnexion = async (req, res) => {
   const refreshToken = v.chaine(req.body.refreshToken, 'refreshToken', { optionnel: true, max: 512 })
   await revoquerSession({ refreshToken, sessionId: req.auth.sessionId })
+  // Cet appareil ne reçoit plus les notifications push du compte.
+  if (req.auth.deviceId) await retirerJetonsPush(req.auth.userId, { empreinte: req.auth.deviceId })
   return res.status(200).json({ message: 'Déconnexion effectuée' })
 }
 
@@ -209,6 +212,7 @@ const reinitialiserPINOublie = async (req, res) => {
 // ════════════════════════════════════════════
 const deconnexionGlobale = async (req, res) => {
   await revoquerTousTokens(req.auth.userId)
+  await retirerJetonsPush(req.auth.userId)
   void auditerRequete(req, { userId: req.auth.userId, entite: 'AUTH', action: 'SESSIONS_REVOQUEES' })
   return res.status(200).json({ message: 'Toutes les sessions ont été fermées' })
 }

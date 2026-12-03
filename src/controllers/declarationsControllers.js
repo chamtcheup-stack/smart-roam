@@ -6,7 +6,7 @@ const { introuvable, requeteInvalide, conflit } = require('../utils/http')
 const logger = require('../utils/logger')
 const { donnees, paginer } = require('../utils/db')
 const { executerEnExclusion } = require('../utils/exclusion')
-const { parquerNumerosLiberes } = require('../taches/maintenance')
+const { parquerNumerosLiberes } = require('../algorithms/algo23_nettoyageAutomatique')
 const { tarifVoyage, facturerVoyage } = require('../utils/forfaits')
 const { declarerDestination: declarer } = require('../algorithms/algo20_declarationDestination')
 

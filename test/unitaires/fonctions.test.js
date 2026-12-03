@@ -92,10 +92,10 @@ describe('photo et coffre', () => {
     assert.equal(detecterImage(Buffer.from('GIF89a......')), null)
   })
 
-  test('échéance du coffre : retour + 2 jours, sinon départ + 30 jours, jamais dans le passé', () => {
+  test('échéance du coffre : retour + 3 jours (clôture du voyage, algo 23), sinon départ + 30 jours, jamais dans le passé', () => {
     const maintenant = new Date('2026-12-03T10:00:00Z')
-    assert.equal(echeanceCoffre({ departure_date: '2026-12-10', return_date: '2026-12-20' }, maintenant).toISOString(), '2026-12-22T23:59:59.000Z')
+    assert.equal(echeanceCoffre({ departure_date: '2026-12-10', return_date: '2026-12-20' }, maintenant).toISOString(), '2026-12-23T23:59:59.000Z')
     assert.equal(echeanceCoffre({ departure_date: '2026-12-10', return_date: null }, maintenant).toISOString(), '2027-01-09T23:59:59.000Z')
-    assert.equal(echeanceCoffre({ departure_date: '2026-11-01', return_date: '2026-11-05' }, maintenant).toISOString(), '2026-12-05T10:00:00.000Z')
+    assert.equal(echeanceCoffre({ departure_date: '2026-11-01', return_date: '2026-11-05' }, maintenant).toISOString(), '2026-12-06T10:00:00.000Z')
   })
 })

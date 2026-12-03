@@ -98,18 +98,25 @@ create table if not exists did_pool (
 
 create table if not exists virtual_number (
   number_id            uuid primary key default gen_random_uuid(),
-  user_id              uuid not null references users (user_id),
+  user_id              uuid references users (user_id),   -- NULL : rendu au stock (EXPIRED, réattribuable)
   did_number           text not null,
   country_iso          char(2) not null references country (country_iso),
   did_pool_id          uuid references did_pool (pool_id),
-  status               text not null,             -- AWAITING_ARRIVAL | ACTIVE | PARKED | SUSPENDED
+  status               text not null,             -- AWAITING_ARRIVAL | ACTIVE | PARKED | QUARANTINE | SUSPENDED | RESERVED | EXPIRED
   is_permanent_owner   boolean not null default true,
   activated_at         timestamptz,               -- renseigné à l'arrivée (algo 01)
   suspended_at         timestamptz,               -- suspension anti-fraude (algo 07)
   mirror_display_name  text,
   mirror_avatar_url    text,
   mirror_synced_at     timestamptz,
-  created_at           timestamptz not null default now()
+  created_at           timestamptz not null default now(),
+  -- Règle hybride de conservation (algo 23, migration 004) : facultatives.
+  parked_at            timestamptz,               -- début du parking
+  released_at          timestamptz,               -- entrée en quarantaine
+  quarantine_until     timestamptz,               -- fin de quarantaine
+  warning_1_sent_at    timestamptz,               -- rappel du jour 120 (Free)
+  warning_2_sent_at    timestamptz,               -- rappel du jour 165 (Free)
+  keep_forever         boolean default false      -- conservé à vie
 );
 
 create table if not exists forwarding_rule (

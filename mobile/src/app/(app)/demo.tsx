@@ -54,6 +54,7 @@ export default function Demo () {
   }
 
   const rapport = maintenance.data?.rapport
+  const nettoyage = maintenance.data?.nettoyage
 
   return (
     <Ecran>
@@ -86,10 +87,10 @@ export default function Demo () {
 
       <Carte>
         <EnTeteCarte icone='timer-outline' titre='Tâches automatiques' />
-        <Texte petit secondaire>Exécutées chaque heure en production : clôture des voyages échus, forfaits eSIM expirés, sessions périmées.</Texte>
+        <Texte petit secondaire>En production, le nettoyage passe chaque jour (voyages échus, eSIM expirées, règle hybride des numéros parqués : rappels, quarantaine, remise en circulation) et la maintenance chaque heure (sessions, forfaits).</Texte>
         <Bouton compact variante='secondaire' titre='Exécuter maintenant' icone='play' chargement={maintenance.isPending} surAppui={() => maintenance.mutate()} />
-        {rapport
-          ? <Message texte={`Voyages clôturés : ${rapport.voyages?.voyagesTermines ?? 0} · annulés : ${rapport.voyages?.voyagesAnnules ?? 0} · eSIM expirées : ${rapport.esimExpirees ?? 0} · sessions purgées : ${rapport.sessionsPurgees ?? 0}`} ton='succes' />
+        {rapport && nettoyage
+          ? <Message texte={`Voyages clôturés : ${nettoyage.voyagesClotures} · annulés : ${nettoyage.voyagesAnnules} · eSIM expirées : ${nettoyage.esimExpirees} · numéros : ${nettoyage.rappels} rappel(s), ${nettoyage.misEnQuarantaine} libéré(s), ${nettoyage.rendusReutilisables} remis en circulation · sessions purgées : ${rapport.sessionsPurgees ?? 0}`} ton='succes' />
           : null}
         <Message texte={maintenance.error ? messageErreur(maintenance.error) : null} ton='danger' />
       </Carte>

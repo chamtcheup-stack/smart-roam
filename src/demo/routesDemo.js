@@ -18,6 +18,7 @@ const { authentifier, estPrivilegie } = require('../middlewares/auth')
 const { moteurRegleForwarding, normaliserStatutLigne } = require('../algorithms/algo16_moteurForwarding')
 const { lireStatutLigne } = require('../controllers/forwardingControllers')
 const { executerMaintenance } = require('../taches/maintenance')
+const { nettoyageAutomatique } = require('../algorithms/algo23_nettoyageAutomatique')
 const { COMPTES_DEMO, NUMEROS_DEMO } = require('./donneesDemo')
 const { PAYS_SIMULES, signauxPour } = require('./signauxDemo')
 const { reinitialiserDemo, etatDemo } = require('./pilotageDemo')
@@ -134,12 +135,14 @@ router.post('/appel-entrant', authentifier, limiteurActions, async (req, res) =>
 })
 
 // ════════════════════════════════════════════
-// POST /api/demo/maintenance — exécute immédiatement les tâches planifiées
-// (clôture des voyages échus, forfaits eSIM expirés, sessions périmées)
+// POST /api/demo/maintenance — exécute immédiatement les tâches planifiées :
+// nettoyage automatique (algo 23 : voyages échus, eSIM expirées, règle
+// hybride des numéros parqués) puis maintenance (sessions, forfaits, coffres)
 // ════════════════════════════════════════════
 router.post('/maintenance', limiteurActions, async (req, res) => {
+  const nettoyage = await nettoyageAutomatique()
   const rapport = await executerMaintenance()
-  res.status(200).json({ message: 'Tâches de maintenance exécutées', rapport })
+  res.status(200).json({ message: 'Tâches de maintenance exécutées', rapport, nettoyage })
 })
 
 // ════════════════════════════════════════════

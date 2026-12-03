@@ -111,6 +111,7 @@ export const statutNumero = (statut: string): Libelle => ({
   AWAITING_ARRIVAL: { texte: 'En attente d\'arrivée', ton: 'info' },
   ACTIVE: { texte: 'Actif', ton: 'succes' },
   PARKED: { texte: 'En parking', ton: 'neutre' },
+  QUARANTINE: { texte: 'Libéré (récupérable)', ton: 'alerte' },
   SUSPENDED: { texte: 'Suspendu', ton: 'danger' },
   RESERVED: { texte: 'Réservé', ton: 'neutre' },
   EXPIRED: { texte: 'Expiré', ton: 'neutre' }

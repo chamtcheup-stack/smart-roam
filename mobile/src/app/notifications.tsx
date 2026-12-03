@@ -43,7 +43,7 @@ export default function CentreNotifications () {
 }
 
 function LigneNotification ({ notification, surLecture }: { notification: Notification; surLecture: () => void }) {
-  const { categorie, ton } = presentationNotification(notification.type)
+  const { categorie, ton } = presentationNotification(notification.type, notification.donnees as Record<string, unknown> | null)
   return (
     <Carte accent={!notification.lue}>
       <Rangee>

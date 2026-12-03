@@ -1,6 +1,6 @@
 {
   "description": "Structure de la base Supabase réelle (schéma public), relevée en lecture seule, sans aucune donnée. Source de vérité des tests du serveur et de la base de démonstration. Regénération : database/instantane_schema.sql.",
-  "releve_le": "2026-12-03 (après la migration 003)",
+  "releve_le": "2026-12-03 (après la migration 003 et l'ajout, par l'utilisateur, des colonnes de la règle hybride : parked_at, released_at, quarantine_until, warning_1_sent_at, warning_2_sent_at, keep_forever, statut QUARANTINE)",
   "tables": {
     "audit_log": {
       "cle": "log_id",
@@ -408,11 +408,17 @@
         "last_used_at": { "type": "timestamptz", "nul": true, "defaut": null },
         "is_offline_mode": { "type": "bool", "nul": true, "defaut": "false" },
         "created_at": { "type": "timestamptz", "nul": true, "defaut": "now()" },
-        "esim_required": { "type": "bool", "nul": true, "defaut": "true" }
+        "esim_required": { "type": "bool", "nul": true, "defaut": "true" },
+        "parked_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "released_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "quarantine_until": { "type": "timestamptz", "nul": true, "defaut": null },
+        "warning_1_sent_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "warning_2_sent_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "keep_forever": { "type": "bool", "nul": true, "defaut": "false" }
       },
       "valeurs": {
         "activation_mode": ["AUTO", "PREDICTIVE", "MANUAL"],
-        "status": ["AWAITING_ARRIVAL", "ACTIVE", "SUSPENDED", "PARKED", "RESERVED", "EXPIRED"]
+        "status": ["AWAITING_ARRIVAL", "ACTIVE", "SUSPENDED", "PARKED", "QUARANTINE", "RESERVED", "EXPIRED"]
       }
     }
   }

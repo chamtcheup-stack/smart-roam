@@ -97,7 +97,7 @@ Après une déconnexion, même involontaire (session expirée, serveur redémarr
 | Accueil | Notifications non lues, voyage en cours (avec le mode hors connexion) ou destination suggérée (acceptation ou refus transmis au serveur), numéros, détection d'arrivée |
 | Notifications | Arrivée, retour, paiements, sécurité, identité, forfait ; marquer comme lu (une ou toutes) |
 | Voyages | Déclaration (destination avec sa monnaie et l'eSIM disponible, dates, eSIM personnelle), liste, annulation, pays visités ; au-delà des numéros du forfait, proposition d'en changer |
-| Numéros | Statut ; règles de renvoi d'appels (ajout, activation, ordre, suppression) ; profil miroir (partage du nom et de la photo par pays) ; eSIM |
+| Numéros | Statut et conservation (règle hybride : conservé à vie avec un forfait payant ; avec le forfait gratuit, date de libération, puis quarantaine pendant laquelle le numéro reste récupérable) ; règles de renvoi d'appels (ajout, activation, ordre, suppression) ; profil miroir (partage du nom et de la photo par pays) ; eSIM |
 | Argent | Devis de change, confirmation par PIN, règlement Orange Money (simulé, référence affichée), historique |
 | Profil | Photo de profil (galerie), informations du compte relues sur le serveur et pièces d'identité demandées tant que l'identité n'est pas vérifiée, changement de lieu de vie (installation à l'étranger et sa vérification), mon forfait (échéance, renouvellement automatique, prélèvement Orange Money, changement), compte Orange Money, nom affiché, consentements RGPD (date de retrait), double authentification, changement de PIN, déconnexion, serveur, suppression du compte (confirmée par PIN) |
 | Démo | Outils de simulation (mode démo uniquement) |
@@ -107,6 +107,55 @@ Après une déconnexion, même involontaire (session expirée, serveur redémarr
 Création de compte et PIN oublié passent par un **code SMS**. L'envoi de SMS est payant : il est **simulé**, et le code s'affiche à l'écran (mode démo et serveur de développement). Les paiements **Orange Money** (forfaits, voyages, conversions) sont simulés eux aussi : une référence `OM-…-SIMULE-…` est affichée, aucun montant n'est débité.
 
 Sans réseau, un bandeau prévient que les informations peuvent ne pas être à jour. Avant un départ, **Préparer le mode hors connexion** copie le numéro local, l'eSIM et le nom affiché dans le stockage sécurisé du téléphone : à l'arrivée, ils restent affichés même sans réseau. Les requêtes reprennent seules au retour du réseau, et les données se rafraîchissent quand l'application revient au premier plan.
+
+## Notifications push : mise en route
+
+Le serveur envoie déjà les notifications push (service Expo, gratuit). Il reste à lier l'application à un projet EAS, et à Firebase pour Android. Expo Go ne reçoit pas de push sur Android : il faut une **version de développement** de l'application.
+
+Déjà prêt dans le dépôt :
+
+- `eas.json` : profils `development`, `preview` et `production` ;
+- `expo-dev-client`, `expo-notifications` et `expo-device` ;
+- l'identifiant `com.smartroam.app` (Android et iOS, dans `app.json`) ;
+- `app.config.js`, qui prend en compte `google-services.json` dès qu'il est présent.
+
+Étapes, depuis le dossier `mobile/` :
+
+1. **Compte Expo et projet EAS**
+
+   ```bash
+   npx eas-cli@latest login
+   npx eas-cli@latest init
+   ```
+
+   `init` crée le projet sur expo.dev et ajoute son identifiant (`extra.eas.projectId`) et le propriétaire (`owner`) à `app.json`. L'application en a besoin pour obtenir son jeton push.
+2. **Android (Firebase)**
+   - Dans la console Firebase, créez un projet, puis une application Android de nom de package `com.smartroam.app`.
+   - Téléchargez `google-services.json` dans `mobile/`. Ce fichier n'est pas secret et peut être versionné. Sinon, fournissez-le à EAS comme variable de type fichier nommée `GOOGLE_SERVICES_JSON`.
+   - Dans *Paramètres du projet → Comptes de service*, cliquez sur *Générer une nouvelle clé privée*. Ce fichier-là est **secret** : ne le versionnez pas. Le `.gitignore` écarte déjà les noms par défaut de Firebase.
+   - Déposez cette clé sur EAS : `npx eas-cli@latest credentials` → *Android* → *production* → *Google Service Account* → *Manage your Google Service Account Key for Push Notifications (FCM V1)* → *Set up…* → *Upload a new service account key*.
+3. **iOS** (facultatif)
+   - Il faut un compte Apple Developer payant.
+   - Enregistrez l'iPhone avec `npx eas-cli@latest device:create`.
+   - À la première construction, acceptez la configuration des notifications push : EAS génère la clé APNs.
+4. **Version de développement**
+
+   ```bash
+   npx eas-cli@latest build --profile development --platform android
+   ```
+
+   Installez l'APK sur le téléphone, puis lancez `npx expo start --dev-client`.
+5. **Dans l'application** : connectez-vous, puis autorisez les notifications. Le jeton du téléphone est envoyé au serveur (`device.push_token`).
+6. **Serveur**
+   - `PUSH_PROVIDER=expo` est le réglage par défaut, sauf en test et en démo.
+   - Pour essayer avec le serveur de démo, lancez `PUSH_PROVIDER=expo npm run demo:serveur`. En PowerShell : `$env:PUSH_PROVIDER='expo'; npm run demo:serveur`.
+   - Si la sécurité renforcée des push est activée dans le projet EAS, renseignez `EXPO_ACCESS_TOKEN`.
+
+Ensuite, tout est automatique :
+
+- **À la déconnexion**, le jeton du téléphone est retiré. Avec « Déconnecter tous mes appareils » ou la suppression du compte, ce sont les jetons de tous ses appareils.
+- **Un téléphone qui a supprimé l'application** est oublié dès qu'Expo le signale : à l'envoi, ou dans le reçu de livraison vérifié 15 minutes plus tard.
+- **Le nom de package `com.smartroam.app` est une proposition.** Pour en choisir un autre, modifiez-le dans `app.json` avant de créer l'application Firebase. Il ne pourra plus changer après la publication sur les stores.
 
 ## Architecture
 
@@ -179,6 +228,6 @@ L'intégration continue (`../.github/workflows/tests-mobile.yml`) lance ces vér
   - le pays de l'adresse IP demandera un service GeoIP côté serveur.
 
   En mode démo, l'onglet Démo simule ces signaux.
-- **Notifications push** : branchées (service Expo), mais indisponibles dans Expo Go sur Android et sur le web. Il faut une version de développement (`npx expo run:android`, ou `eas build --profile development`) et un projet EAS (`eas init`, qui renseigne `extra.eas.projectId`). Le centre de notifications de l'application fonctionne partout.
+- **Notifications push** : branchées (service Expo), mais indisponibles dans Expo Go sur Android et sur le web. Voir [Notifications push : mise en route](#notifications-push--mise-en-route). Le centre de notifications de l'application fonctionne partout.
 - **Photo de profil** : `expo-image-picker` (galerie, recadrage carré) ; les avatars fictifs SVG de la démo ne s'affichent que sur le web.
 - **Publication sur les stores** : il faut un compte Google Play et Apple Developer, les identifiants d'application (`android.package`, `ios.bundleIdentifier` dans `app.json`), l'icône, l'écran de démarrage et une API en **HTTPS**. Une API en HTTP n'est acceptée qu'en développement avec Expo Go.

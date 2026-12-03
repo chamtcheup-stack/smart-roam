@@ -40,6 +40,7 @@ export function TableauDeBordSupport () {
             <Ligne libelle='Forfaits actifs' valeur={`${nombre(donnees.forfaits.abonnementsActifs)} (${nombre(donnees.forfaits.mensuels)} au mois, ${nombre(donnees.forfaits.parVoyage)} au voyage)`} />
             <Ligne libelle='Voyages' valeur={`${nombre(donnees.voyages.enCours)} en cours · ${nombre(donnees.voyages.aVenir)} à venir`} />
             <Ligne libelle='Numéros actifs' valeur={`${nombre(donnees.numeros.actifs)} · ${nombre(donnees.numeros.enAttenteArrivee)} en attente d’arrivée`} />
+            <Ligne libelle='Numéros en veille' valeur={`${nombre(donnees.numeros.enParking)} parqués · ${nombre(donnees.numeros.enQuarantaine)} en quarantaine · ${nombre(donnees.numeros.recyclables)} recyclables`} />
             <Ligne libelle='Prédictions confirmées' valeur={`${nombre(donnees.predictions.confirmees)} / ${nombre(donnees.predictions.total)} (${pourcentage(donnees.predictions.tauxReussite)})`} />
             <Ligne libelle='Conversions (30 jours)' valeur={`${nombre(donnees.conversions30Jours.total)} · ${nombre(donnees.conversions30Jours.signalees)} signalées`} />
           </>

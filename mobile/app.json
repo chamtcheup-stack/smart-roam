@@ -7,9 +7,11 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.smartroam.app"
     },
     "android": {
+      "package": "com.smartroam.app",
       "adaptiveIcon": {
         "backgroundColor": "#FF7900",
         "foregroundImage": "./assets/android-icon-foreground.png",

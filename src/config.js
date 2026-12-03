@@ -155,7 +155,8 @@ const config = Object.freeze({
     obligatoire: otpObligatoire
   }),
   orangeMoney: Object.freeze({ fournisseur: fournisseurOrangeMoney }),
-  push: Object.freeze({ fournisseur: fournisseurPush }),
+  // jetonAcces : EXPO_ACCESS_TOKEN, exigé si la sécurité renforcée des push est activée dans le projet EAS.
+  push: Object.freeze({ fournisseur: fournisseurPush, jetonAcces: env.EXPO_ACCESS_TOKEN || null }),
 
   cleServiceApi: env.SERVICE_API_KEY || null,
   adminUserIds: Object.freeze(liste(env.ADMIN_USER_IDS)),
@@ -173,6 +174,8 @@ const config = Object.freeze({
   jitIntervalleMinutes: Math.max(0, entier(env.JIT_INTERVAL_MINUTES, 0)),
   // Clôture des voyages échus, expiration des forfaits eSIM, purge des sessions.
   maintenanceIntervalleMinutes: Math.max(0, entier(env.MAINTENANCE_INTERVAL_MINUTES, estTest ? 0 : 60)),
+  // Nettoyage automatique quotidien (algo 23) : voyages, eSIM, règle hybride des numéros.
+  nettoyageIntervalleHeures: Math.max(0, entier(env.NETTOYAGE_INTERVAL_HEURES, estTest ? 0 : 24)),
   // Taux de référence BCE (appel HTTPS sortant) : désactivé en test et en démo.
   tauxBCEActif: env.ECB_RATES_ENABLED !== undefined ? env.ECB_RATES_ENABLED === 'true' : !(estTest || modeDemo),
   iccidEmetteur: /^\d{2}$/.test(env.ICCID_ISSUER_ID || '') ? env.ICCID_ISSUER_ID : '01',

@@ -16,12 +16,14 @@ const { introuvable, conflit } = require('../utils/http')
 const { donnees, executerSansEchec } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
 const { chiffrerAuRepos, versBytea } = require('../utils/chiffrementRepos')
+const { DELAI_GRACE_JOURS } = require('../algorithms/algo23_nettoyageAutomatique')
 
 const MS_PAR_JOUR = 24 * 60 * 60 * 1000
-const GRACE_RETOUR_JOURS = 2
+// Le coffre vit jusqu'à la clôture du voyage par le nettoyage automatique (algo 23).
+const GRACE_RETOUR_JOURS = DELAI_GRACE_JOURS
 const DUREE_SANS_RETOUR_JOURS = 30
 
-// Échéance du coffre : retour prévu + 2 jours, sinon départ + 30 jours.
+// Échéance du coffre : retour prévu + 3 jours, sinon départ + 30 jours.
 const echeanceCoffre = (voyage, maintenant = new Date()) => {
   const base = voyage.return_date || voyage.departure_date
   const jours = voyage.return_date ? GRACE_RETOUR_JOURS : DUREE_SANS_RETOUR_JOURS

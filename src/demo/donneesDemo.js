@@ -197,7 +197,8 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
       did_number: NUMEROS_DEMO.awaFR,
       country_iso: 'FR',
       did_pool_id: ID.poolFR,
-      status: 'PARKED', // conservé entre deux voyages
+      status: 'PARKED', // conservé entre deux voyages (forfait payant : à vie, règle hybride)
+      parked_at: date(-140),
       is_permanent_owner: true,
       activated_at: date(-154),
       suspended_at: null,

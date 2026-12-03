@@ -12,7 +12,7 @@ const supabase = require('../supabase')
 const logger = require('./logger')
 const { estTableAbsente, insererAvecColonnesOptionnelles } = require('./db')
 
-const COLONNES_OPTIONNELLES = ['ip_address', 'data_region', 'details']
+const COLONNES_OPTIONNELLES = ['entity_id', 'ip_address', 'data_region', 'details']
 const LONGUEUR_MAX_ACTION = 255
 
 // Types d'acteur admis par la base (actor_type) : USER, SYSTEM, ADMIN,

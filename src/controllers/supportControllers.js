@@ -59,7 +59,7 @@ const tableauDeBord = async (req, res) => {
     clients, kycEnAttente, kycVerifies, kycRefuses,
     abonnementsActifs, mensuels, parVoyage,
     voyagesAVenir, voyagesEnCours,
-    numerosActifs, numerosEnAttente, numerosSuspendus, numerosParking,
+    numerosActifs, numerosEnAttente, numerosSuspendus, numerosParking, numerosQuarantaine, numerosRecyclables,
     alertesOuvertes, installationsASuivre,
     predictions, predictionsReussies,
     conversions30j, conversionsSignalees30j,
@@ -78,6 +78,8 @@ const tableauDeBord = async (req, res) => {
     compter('virtual_number', (r) => r.eq('status', 'AWAITING_ARRIVAL')),
     compter('virtual_number', (r) => r.eq('status', 'SUSPENDED')),
     compter('virtual_number', (r) => r.eq('status', 'PARKED')),
+    compter('virtual_number', (r) => r.eq('status', 'QUARANTINE')),
+    compter('virtual_number', (r) => r.eq('status', 'EXPIRED').is('user_id', null)),
     compter('fraud_alert', (r) => r.is('resolved_at', null)),
     compter('residence_declaration', (r) => r.in('kyc_local_status', ['NOT_STARTED', 'IN_PROGRESS'])),
     compter('travel_history', (r) => r.eq('was_predictive', true)),
@@ -99,7 +101,15 @@ const tableauDeBord = async (req, res) => {
     clients: { total: clients, kycVerifies, kycEnAttente, kycRefuses, tauxVerification: taux(kycVerifies, clients) },
     forfaits: { abonnementsActifs, mensuels, parVoyage },
     voyages: { aVenir: voyagesAVenir, enCours: voyagesEnCours },
-    numeros: { actifs: numerosActifs, enAttenteArrivee: numerosEnAttente, suspendus: numerosSuspendus, enParking: numerosParking },
+    // enQuarantaine / recyclables : règle hybride (algo 23), numéros libérés puis réattribuables.
+    numeros: {
+      actifs: numerosActifs,
+      enAttenteArrivee: numerosEnAttente,
+      suspendus: numerosSuspendus,
+      enParking: numerosParking,
+      enQuarantaine: numerosQuarantaine,
+      recyclables: numerosRecyclables
+    },
     predictions: { total: predictions, confirmees: predictionsReussies, tauxReussite: taux(predictionsReussies, predictions) },
     conversions30Jours: { total: conversions30j, signalees: conversionsSignalees30j }
   })

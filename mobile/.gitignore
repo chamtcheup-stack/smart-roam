@@ -42,3 +42,8 @@ yarn-error.*
 
 # Parcours de bout en bout : captures d'écran générées
 e2e/captures/
+
+# Clé privée du compte de service Firebase (notifications push, FCM V1) :
+# à déposer sur EAS avec « eas credentials », jamais à versionner.
+*-firebase-adminsdk-*.json
+compte-service-firebase*.json
