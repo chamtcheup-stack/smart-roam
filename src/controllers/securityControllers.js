@@ -7,6 +7,7 @@ const { introuvable, requeteInvalide, interdit, conflit, tropDeRequetes } = requ
 const { donnees, estTableAbsente, estColonneAbsente, ErreurBase } = require('../utils/db')
 const { verrouCompte, cleCompte, cleTelephone } = require('../utils/verrouCompte')
 const { auditerRequete } = require('../utils/audit')
+const { notifier } = require('../utils/notifications')
 const { estPrivilegie } = require('../middlewares/auth')
 const {
   sauvegarderHash,
@@ -276,6 +277,12 @@ const reactiverNumero = async (req, res) => {
 
   void auditerRequete(req, { userId: numero.user_id, entite: 'SECURITY', action: `SUSPENSION_LEVEE_${numberId}_${statut}` })
   logger.info('Suspension anti-fraude levée par le support', { numberId, statut, par: req.auth.role })
+  await notifier(numero.user_id, {
+    type: 'NUMBER_RESTORED',
+    titre: 'Numéro réactivé',
+    message: `Le support a vérifié votre identité : votre numéro ${numero.did_number} fonctionne de nouveau.`,
+    donnees: { numberId, statut }
+  })
   return res.status(200).json({ message: 'Suspension levée', numero: lignes[0] })
 }
 

@@ -43,6 +43,55 @@ const connecter = async (cle, deviceId = compte(cle).deviceId) => {
   return reponse.json.tokens
 }
 
+// PNG de 1 × 1 pixel.
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+
+const verifierFonctionsAjoutees = async (support) => {
+  const { codeTOTP } = requerir('src/utils/totp')
+  const { access_token: jeton } = await connecter('awa')
+
+  // Photo de profil : envoi, lecture publique, retrait.
+  const photo = await appel('PUT', `/api/users/${ID.awa}/photo`, { jeton, corps: { image: `data:image/png;base64,${PNG_1PX}` } })
+  assert.equal(photo.statut, 200)
+  const image = await app.appel('GET', photo.json.avatarUrl)
+  assert.deepEqual([image.statut, image.entetes.get('content-type')], [200, 'image/png'])
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/photo`, { jeton, corps: { image: 'PHN2Zz48L3N2Zz4=' } })).statut, 400) // SVG refusé
+  assert.equal((await appel('DELETE', `/api/users/${ID.awa}/photo`, { jeton })).json.avatarUrl, null)
+  assert.equal((await app.appel('GET', photo.json.avatarUrl)).statut, 404)
+
+  // Notifications : centre, lecture, jeton push.
+  const notifications = await appel('GET', `/api/users/${ID.awa}/notifications`, { jeton })
+  assert.ok(notifications.json.notifications.length > 0)
+  assert.equal((await appel('GET', `/api/users/${ID.awa}/notifications?nonLues=true&limit=5`, { jeton })).statut, 200)
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/notifications/lues`, { jeton, corps: {} })).json.nonLues, 0)
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/push-token`, { jeton, corps: { pushToken: 'ExponentPushToken[abcdefghijklmnopqrstuv]' } })).json.pushActif, true)
+  assert.equal((await appel('PUT', `/api/users/${ID.awa}/push-token`, { jeton, corps: { pushToken: 'pas-un-jeton' } })).statut, 400)
+
+  // Coffre hors connexion d'un nouveau voyage.
+  const voyage = await appel('POST', '/api/declarations/new', { jeton, corps: { paysISO: 'BE', dateDepart: demain } })
+  const coffre = await appel('POST', `/api/declarations/${voyage.json.declaration.declaration_id}/coffre`, { jeton, corps: {} })
+  assert.deepEqual([coffre.statut, coffre.json.contenu.pays], [201, 'BE'])
+
+  // Pièces d'identité par pays et tableau de bord (support).
+  const kyc = await appel('PUT', '/api/pays/FR/kyc', { jeton: support, corps: { documents: ['Passeport en cours de validité'] } })
+  assert.deepEqual([kyc.statut, kyc.json.pays.piecesKycParDefaut], [200, false])
+  assert.equal((await appel('PUT', '/api/pays/FR/kyc', { jeton, corps: { documents: ['Passeport'] } })).statut, 403)
+  assert.equal((await appel('GET', '/api/support/tableau-de-bord', { jeton: support })).statut, 200)
+
+  // Double authentification : activation, connexion avec code, désactivation (PIN).
+  const preparation = await appel('POST', '/api/security/mfa/preparer', { jeton })
+  assert.match(preparation.json.lien, /^otpauth:\/\/totp\//)
+  assert.equal((await appel('POST', '/api/security/mfa/activer', { jeton, corps: { code: codeTOTP(preparation.json.secret) } })).json.mfaActive, true)
+  const { telephone, pin } = compte('awa')
+  const sansCode = await appel('POST', '/api/auth/login', { corps: { phoneNumber: telephone, pin } })
+  assert.deepEqual([sansCode.statut, sansCode.json.code], [401, 'MFA_REQUIS'])
+  const avecCode = await appel('POST', '/api/auth/login', { corps: { phoneNumber: telephone, pin, codeMfa: codeTOTP(preparation.json.secret) } })
+  assert.deepEqual([avecCode.statut, avecCode.json.user.mfa_active], [200, true])
+  const sensible = await appel('POST', '/api/security/pin/verify', { jeton: avecCode.json.tokens.access_token, corps: { pin } })
+  assert.equal((await appel('POST', '/api/security/mfa/desactiver', { jeton: sensible.json.jetonSensible.access_token })).json.mfaActive, false)
+  assert.equal((await appel('POST', '/api/security/mfa/reinitialiser', { jeton: support, corps: { userId: ID.moussa } })).statut, 200)
+}
+
 test('scénario de démo complet : réponses conformes à la spécification', async () => {
   const { reussi, rapport } = await executerScenario(appel)
   assert.equal(reussi, true, JSON.stringify(rapport.find((etape) => !etape.ok)))
@@ -131,6 +180,10 @@ test('opérations complémentaires (lectures, sessions, support, PIN oublié, su
   assert.equal((await appel('POST', '/api/security/pin/create', { jeton: jetonInscription, corps: { pin: '4826' } })).statut, 200)
   const verification = await appel('POST', '/api/security/pin/verify', { jeton: jetonInscription, corps: { pin: '4826' } })
   assert.equal((await appel('DELETE', `/api/users/${inscription.json.user.user_id}`, { jeton: verification.json.jetonSensible.access_token })).statut, 200)
+
+  // Idées mises en œuvre : photo, notifications, double authentification,
+  // coffre hors connexion, pièces d'identité par pays, tableau de bord.
+  await verifierFonctionsAjoutees(support)
 
   // Erreurs : corps standard { erreur, … }
   assert.equal((await appel('GET', '/api/route-inconnue')).statut, 404)

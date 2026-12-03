@@ -3,7 +3,7 @@ import { Redirect, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
-import { useActualiserTout, useConsentements, useEsims, useNumeros, useRegles } from '../../api/requetes'
+import { useActualiserTout, useConsentements, useDeclarations, useEsims, useNumeros, useRegles } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { ActionRenvoi, Condition, NumeroVirtuel, RegleRenvoi, ResultatAppel } from '../../api/types'
 import { useSession } from '../../session/SessionContext'
@@ -13,6 +13,7 @@ import {
   cleIdempotence,
   drapeau,
   formaterDate,
+  formaterDateHeure,
   formaterTelephone,
   libelleAction,
   libelleCondition,
@@ -27,7 +28,9 @@ const EXPLICATIONS_STATUT: Record<string, string> = {
   AWAITING_ARRIVAL: 'Il s\'activera automatiquement dès votre arrivée dans le pays.',
   ACTIVE: 'Il reçoit vos appels selon vos règles de renvoi.',
   PARKED: 'En parking : conservé pour votre prochain voyage, il ne reçoit pas d\'appels.',
-  SUSPENDED: 'Suspendu par sécurité après une activité inhabituelle : contactez le support Orange.'
+  SUSPENDED: 'Suspendu par sécurité après une activité inhabituelle : contactez le support Orange.',
+  RESERVED: 'Réservé pour vous : il sera prêt à votre prochain voyage dans ce pays.',
+  EXPIRED: 'Ce numéro n\'est plus attribué.'
 }
 
 export default function DetailNumero () {
@@ -46,6 +49,7 @@ export default function DetailNumero () {
         <Titre niveau={2}>{drapeau(numero.country_iso)} {formaterTelephone(numero.did_number)}</Titre>
         <Rangee><Badge {...statutNumero(numero.status)} /><Texte secondaire>{nomPays(numero.country_iso)}</Texte></Rangee>
         <Texte secondaire>{EXPLICATIONS_STATUT[numero.status] || ''}</Texte>
+        {numero.last_used_at ? <Ligne libelle='Dernier appel reçu' valeur={formaterDateHeure(numero.last_used_at)} /> : null}
       </Carte>
       <SectionRenvois numero={numero} />
       <SectionAppelDemo numero={numero} />
@@ -267,7 +271,11 @@ const FORFAITS = [
 
 function SectionEsim ({ numero }: { numero: NumeroVirtuel }) {
   const esims = useEsims()
+  const declarations = useDeclarations()
   const actualiserTout = useActualiserTout()
+  // Voyage déclaré avec une eSIM achetée ailleurs (mode BYOE) : rien à installer.
+  const voyageEsimPersonnelle = (declarations.data || []).find((d) =>
+    d.number_id === numero.number_id && d.has_own_esim && (d.status === 'PENDING' || d.status === 'CONFIRMED'))
   const [forfait, setForfait] = useState<'DAY' | 'WEEK' | 'MONTH'>('WEEK')
   const [cle] = useState(cleIdempotence)
   const installation = useMutation({
@@ -289,7 +297,10 @@ function SectionEsim ({ numero }: { numero: NumeroVirtuel }) {
           {esim.iccid ? <Texte petit secondaire>ICCID {esim.iccid}</Texte> : null}
         </View>
       ))}
-      {!active && esims.isSuccess
+      {voyageEsimPersonnelle
+        ? <Texte secondaire>{`Vous utilisez votre propre eSIM${voyageEsimPersonnelle.own_esim_provider ? ` (${voyageEsimPersonnelle.own_esim_provider})` : ''} : aucune eSIM locale n’est nécessaire pour ce voyage.`}</Texte>
+        : null}
+      {!active && esims.isSuccess && !voyageEsimPersonnelle
         ? (
           <>
             <Texte secondaire>Installez une eSIM locale pour naviguer sans frais d’itinérance.</Texte>

@@ -266,11 +266,13 @@ const evaluerRequeteWAF = async (requete, { simulation = false, analyserContenu 
   }
 }
 
-// Middleware Express. cheminsSansAnalyseContenu : chemins dont le corps
-// contient légitimement des motifs suspects (ex. endpoint d'analyse WAF).
+// Middleware Express. cheminsSansAnalyseContenu : chemins (texte exact ou
+// expression régulière) dont le corps contient légitimement des motifs
+// suspects (ex. endpoint d'analyse WAF, image en base64).
 const creerMiddlewareWAF = ({ cheminsSansAnalyseContenu = [] } = {}) => async (req, res, next) => {
   const chemin = (req.originalUrl || req.url || '').split('?')[0]
-  const resultat = await evaluerRequeteWAF(req, { analyserContenu: !cheminsSansAnalyseContenu.includes(chemin) })
+  const exempte = cheminsSansAnalyseContenu.some((motif) => (motif instanceof RegExp ? motif.test(chemin) : motif === chemin))
+  const resultat = await evaluerRequeteWAF(req, { analyserContenu: !exempte })
   if (resultat.decision === DECISION_AUTORISER) return next()
 
   if (resultat.reessayerDansSecondes) res.set('Retry-After', String(resultat.reessayerDansSecondes))

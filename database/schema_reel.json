@@ -1,6 +1,6 @@
 {
   "description": "Structure de la base Supabase réelle (schéma public), relevée en lecture seule, sans aucune donnée. Source de vérité des tests du serveur et de la base de démonstration. Regénération : database/instantane_schema.sql.",
-  "releve_le": "2026-12-02 (après la migration 002)",
+  "releve_le": "2026-12-03 (après la migration 003)",
   "tables": {
     "audit_log": {
       "cle": "log_id",
@@ -234,6 +234,22 @@
         "api_endpoint": { "type": "text", "nul": true, "defaut": null }
       },
       "valeurs": { "agreement_status": ["ACTIVE", "SUSPENDED", "TERMINATED"], "partner_type": ["ORANGE_GROUP", "MVNO", "INDEPENDENT"] }
+    },
+    "notification": {
+      "cle": "notification_id",
+      "uniques": null,
+      "colonnes": {
+        "notification_id": { "type": "uuid", "nul": false, "defaut": "gen_random_uuid()" },
+        "user_id": { "type": "uuid", "nul": false, "defaut": null },
+        "type": { "type": "text", "nul": false, "defaut": null },
+        "title": { "type": "text", "nul": false, "defaut": null },
+        "body": { "type": "text", "nul": false, "defaut": null },
+        "data": { "type": "jsonb", "nul": true, "defaut": null },
+        "read_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "pushed_at": { "type": "timestamptz", "nul": true, "defaut": null },
+        "created_at": { "type": "timestamptz", "nul": false, "defaut": "now()" }
+      },
+      "valeurs": { "type": ["ARRIVAL", "RETURN", "FRAUD", "NUMBER_SUSPENDED", "NUMBER_RESTORED", "PLAN", "PLAN_RENEWAL", "PAYMENT", "RESIDENCE", "KYC", "SECURITY"] }
     },
     "residence_declaration": {
       "cle": "declaration_id",

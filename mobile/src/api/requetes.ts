@@ -11,6 +11,19 @@ export const usePays = () => useQuery({ queryKey: ['pays'], queryFn: api.pays, s
 // Catalogue des forfaits (table subscription_plan) : inscription, profil, support.
 export const useForfaits = () => useQuery({ queryKey: ['forfaits'], queryFn: async () => (await api.forfaits()).forfaits, staleTime: 5 * 60_000 })
 
+// Forfait et abonnement du compte (subscription).
+export const useAbonnement = () => {
+  const userId = useIdentifiant()
+  return useQuery({ queryKey: ['abonnement', userId], queryFn: () => api.abonnement(userId), enabled: Boolean(userId) })
+}
+
+// Lieu de vie et installations à l'étranger (residence_declaration).
+export const useResidence = (userId?: string) => {
+  const moi = useIdentifiant()
+  const id = userId || moi
+  return useQuery({ queryKey: ['residence', id], queryFn: () => api.residence(id), enabled: Boolean(id) })
+}
+
 export const useNumeros = () => {
   const userId = useIdentifiant()
   return useQuery({ queryKey: ['numeros', userId], queryFn: async () => (await api.numeros(userId)).numeros, enabled: Boolean(userId) })
@@ -46,7 +59,17 @@ export const useHistoriqueVoyages = () => {
   return useQuery({ queryKey: ['historique-voyages', userId], queryFn: async () => (await api.historiqueVoyages(userId)).historique, enabled: Boolean(userId) })
 }
 
-export const useSuggestion =(active: boolean) => useQuery({ queryKey: ['suggestion'], queryFn: api.suggestion, enabled: active, staleTime: 60_000 })
+// Centre de notifications : relu chaque minute (nombre de non lues de l'accueil).
+export const useNotifications = () => {
+  const userId = useIdentifiant()
+  return useQuery({ queryKey: ['notifications', userId], queryFn: () => api.notifications(userId), enabled: Boolean(userId), refetchInterval: 60_000 })
+}
+
+// Tableau de bord du support (ADMIN).
+export const useTableauDeBord = (actif: boolean) =>
+  useQuery({ queryKey: ['tableau-de-bord'], queryFn: api.tableauDeBord, enabled: actif, refetchInterval: 60_000 })
+
+export const useSuggestion = (active: boolean) => useQuery({ queryKey: ['suggestion'], queryFn: api.suggestion, enabled: active, staleTime: 60_000 })
 
 // Après une action, toutes les données affichées sont rechargées.
 export const useActualiserTout = () => {

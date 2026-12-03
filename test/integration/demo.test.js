@@ -127,9 +127,14 @@ describe('relecture : routes de l\'application mobile et corrections', () => {
   test('liste publique des pays (inscription, destinations)', async () => {
     const reponse = await app.appel('GET', '/api/pays')
     assert.equal(reponse.statut, 200)
-    assert.deepEqual(reponse.json.pays.find((p) => p.code === 'FR'), {
-      code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: 'EU_FREE', devise: 'EUR', esimDisponible: true
-    })
+    const france = reponse.json.pays.find((p) => p.code === 'FR')
+    assert.deepEqual(
+      { code: france.code, nom: france.nom, numerosDisponibles: france.numerosDisponibles, zoneRoaming: france.zoneRoaming, devise: france.devise, esimDisponible: france.esimDisponible },
+      { code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: 'EU_FREE', devise: 'EUR', esimDisponible: true }
+    )
+    // Pièces d'identité : liste générique signalée tant que le pays n'a pas les siennes.
+    assert.equal(Array.isArray(france.piecesKyc) && france.piecesKyc.length > 0, true)
+    assert.equal(typeof france.piecesKycParDefaut, 'boolean')
     assert.equal(reponse.json.pays.find((p) => p.code === 'CM').numerosDisponibles, false)
   })
 

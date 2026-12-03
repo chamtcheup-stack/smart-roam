@@ -8,7 +8,9 @@
 //   2. numéros de ces voyages mis en parking s'ils ne servent à aucun
 //      autre voyage actif (ils restent la propriété de l'utilisateur) ;
 //   3. forfaits eSIM DAY / WEEK / MONTH échus (depuis activated_at) → EXPIRED ;
-//   4. sessions expirées purgées.
+//   4. sessions expirées purgées ;
+//   5. forfaits mensuels échus : renouvelés (Orange Money simulé) ou expirés ;
+//   6. coffres hors connexion échus supprimés.
 // Chaque mise à jour est conditionnelle (statut attendu) : elle n'écrase
 // jamais une arrivée ou un retour détecté entre-temps. Une étape en échec
 // n'empêche pas les suivantes.
@@ -19,6 +21,7 @@ const logger = require('../utils/logger')
 const { donnees, estIncompatibiliteSchema, ErreurBase } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
 const { DUREE_FORFAIT_JOURS } = require('../algorithms/algo05_selectionReseauESIM')
+const { renouvelerAbonnements } = require('../utils/forfaits')
 
 const DELAI_GRACE_RETOUR_JOURS = 2
 const DELAI_MAX_SANS_ARRIVEE_JOURS = 30
@@ -115,12 +118,27 @@ const purgerSessionsExpirees = async (maintenant = new Date()) => {
   return Array.isArray(data) ? data.length : 0
 }
 
+const purgerCoffresExpires = async (maintenant = new Date()) => {
+  const { data, error } = await supabase
+    .from('local_vault')
+    .delete()
+    .lt('expires_at', maintenant.toISOString())
+    .select('vault_id')
+  if (error) {
+    if (estIncompatibiliteSchema(error)) return 0
+    throw new ErreurBase('purge des coffres hors connexion', error)
+  }
+  return Array.isArray(data) ? data.length : 0
+}
+
 // Exécute toutes les étapes ; retourne le rapport (null pour une étape en échec).
 const executerMaintenance = async ({ maintenant = new Date() } = {}) => {
   const etapes = [
     ['voyages', () => cloturerVoyagesEchus(maintenant)],
     ['esimExpirees', () => expirerForfaitsESIM(maintenant)],
-    ['sessionsPurgees', () => purgerSessionsExpirees(maintenant)]
+    ['sessionsPurgees', () => purgerSessionsExpirees(maintenant)],
+    ['abonnements', () => renouvelerAbonnements(maintenant)],
+    ['coffresPurges', () => purgerCoffresExpires(maintenant)]
   ]
   const rapport = {}
   for (const [nom, etape] of etapes) {
@@ -150,5 +168,6 @@ module.exports = {
   cloturerVoyagesEchus,
   expirerForfaitsESIM,
   purgerSessionsExpirees,
+  purgerCoffresExpires,
   executerMaintenance
 }

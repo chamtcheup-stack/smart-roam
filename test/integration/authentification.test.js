@@ -318,11 +318,11 @@ describe('inscription complète (informations du client et PIN en une fois)', ()
     assert.deepEqual(json.forfaits.map((f) => [f.nom, f.prix, f.facturation]), [['Smart Roam Free', 0, 'FREE']])
   })
 
-  test('développement : le code SMS est signalé comme écrit dans le journal du serveur', async () => {
+  test('développement : SMS simulé (service payant), le code est renvoyé à l\'application', async () => {
     nouvelleIP()
     const sms = await app.appel('POST', '/api/auth/otp', depuis({ corps: { phoneNumber: '+237699111555', motif: 'INSCRIPTION' } }))
     assert.equal(sms.statut, 200)
-    assert.equal(sms.json.codeDansJournalServeur, true)
+    assert.match(sms.json.codeSimule, /^\d{6}$/)
     assert.equal('codeDemo' in sms.json, false)
   })
 })

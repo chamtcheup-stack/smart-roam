@@ -19,6 +19,7 @@ const supabase = require('../supabase')
 const logger = require('../utils/logger')
 const { donnees, executerSansEchec, estColonneAbsente } = require('../utils/db')
 const { journaliserAudit } = require('../utils/audit')
+const { notifier } = require('../utils/notifications')
 const {
   SEUIL_HAUTE,
   SEUIL_MOYENNE,
@@ -62,15 +63,16 @@ const methodeDominante = (contributions = {}) => {
 const activerNumeroVirtuel = async (userId, paysDestination, { methode = 'MANUAL', score = null } = {}) => {
   const maintenant = new Date().toISOString()
 
-  donnees(
+  const voyagesConfirmes = donnees(
     await supabase
       .from('trip_declaration')
       .update({ status: 'CONFIRMED', arrival_confirmed_at: maintenant })
       .eq('user_id', userId)
       .eq('destination_country', paysDestination)
-      .eq('status', 'PENDING'),
+      .eq('status', 'PENDING')
+      .select('declaration_id'),
     'confirmation de l\'arrivée'
-  )
+  ) || []
 
   const numeros = donnees(
     await supabase
@@ -118,6 +120,16 @@ const activerNumeroVirtuel = async (userId, paysDestination, { methode = 'MANUAL
   else if (error) logger.warn('Opération secondaire échouée : historique d\'arrivée', { code: error.code, message: error.message })
 
   logger.info('Arrivée confirmée : numéro virtuel activé', { userId, paysDestination, numeros: (numeros || []).length })
+  if (voyagesConfirmes.length > 0 || activesIds.length > 0) {
+    await notifier(userId, {
+      type: 'ARRIVAL',
+      titre: 'Bienvenue à destination',
+      message: activesIds.length > 0
+        ? 'Votre numéro local est actif : vos appels et SMS vous suivent.'
+        : 'Votre arrivée est confirmée.',
+      donnees: { pays: paysDestination, numberId: numeroActive }
+    })
+  }
   return (numeros || []).length
 }
 
@@ -135,14 +147,15 @@ const activerModeParking = async (userId, paysOrigine) => {
     'mise en parking des numéros'
   )
 
-  donnees(
+  const voyagesClos = donnees(
     await supabase
       .from('trip_declaration')
       .update({ status: 'COMPLETED', return_confirmed_at: maintenant })
       .eq('user_id', userId)
-      .eq('status', 'CONFIRMED'),
+      .eq('status', 'CONFIRMED')
+      .select('declaration_id'),
     'clôture du voyage'
-  )
+  ) || []
 
   // Historique : date de départ du pays visité (travel_history.departure_detected_at).
   await executerSansEchec(
@@ -157,6 +170,14 @@ const activerModeParking = async (userId, paysOrigine) => {
   )
 
   logger.info('Retour détecté : mode parking activé', { userId, numeros: (numeros || []).length })
+  if (voyagesClos.length > 0) {
+    await notifier(userId, {
+      type: 'RETURN',
+      titre: 'Bon retour',
+      message: 'Votre voyage est terminé : votre numéro local est mis en veille et reste à vous pour le prochain séjour.',
+      donnees: { numeros: (numeros || []).length }
+    })
+  }
   return (numeros || []).length
 }
 

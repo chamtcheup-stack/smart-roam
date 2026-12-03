@@ -5,10 +5,28 @@
 // Lancé par e2e/lancer.mjs (npm run test:e2e).
 // ════════════════════════════════════════════════════════════
 
+import { Buffer } from 'node:buffer'
+import crypto from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const DELAI_MS = 15000
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// PNG de 1 × 1 pixel (photo de profil choisie dans la « galerie »).
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+
+// Code TOTP (RFC 6238) calculé comme une application d'authentification.
+const codeTOTP = (secretBase32) => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  const bits = [...secretBase32.replace(/\s/g, '')].map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const cle = Buffer.from(bits.match(/.{8}/g).map((octet) => Number.parseInt(octet, 2)))
+  const compteur = Buffer.alloc(8)
+  compteur.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const hmac = crypto.createHmac('sha1', cle).update(compteur).digest()
+  const decalage = hmac[hmac.length - 1] & 0x0f
+  return String((hmac.readUInt32BE(decalage) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
 
 export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, etape }) => {
   // ── Outils ───────────────────────────────────────────────
@@ -154,7 +172,79 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
     await page.type('input[aria-label="Votre code PIN"]', '2580')
     await cliquerLibelle('Confirmer')
     await attendreTexte('Conversion confirmée')
+    await attendreTexte('OM-PAIEMENT-SIMULE-')
     await capture('08-conversion')
+  })
+
+  await etape('Notifications : arrivée, voyage payé (Orange Money simulé), tout marqué comme lu', async () => {
+    await ouvrir('/')
+    await attendreTexte('non lue')
+    await cliquerTexte('non lue')
+    await attendreTexte('Bienvenue à destination')
+    await attendreTexte('Voyage payé')
+    await capture('08b-notifications')
+    await cliquerTexte('Tout marquer comme lu')
+    await page.waitForFunction(() => !document.body.innerText.includes('Tout marquer comme lu'), { timeout: DELAI_MS })
+  })
+
+  await etape('Mode hors connexion préparé : numéro local affiché sans réseau', async () => {
+    await ouvrir('/')
+    await cliquerTexte('Préparer le mode hors connexion')
+    await attendreTexte('Prêt jusqu’au')
+    await page.setOfflineMode(true)
+    await attendreTexte('Nom affiché')
+    await capture('08c-coffre-hors-connexion')
+    await page.setOfflineMode(false)
+    await page.waitForFunction(() => !document.body.innerText.includes('les informations affichées peuvent'), { timeout: DELAI_MS })
+  })
+
+  await etape('Photo de profil choisie dans la galerie, affichée et enregistrée', async () => {
+    const fichier = path.join(dossierCaptures, 'photo-test.png')
+    await writeFile(fichier, Buffer.from(PNG_1PX, 'base64'))
+    await ouvrir('/profil')
+    // Awa a déjà un avatar fictif (démo) : le bouton propose de le changer.
+    await attendreTexte('Changer la photo')
+    const [selecteur] = await Promise.all([page.waitForFileChooser({ timeout: DELAI_MS }), cliquerTexte('Changer la photo')])
+    await selecteur.accept([fichier])
+    await page.waitForFunction(
+      () => (JSON.parse(localStorage.getItem('smartroam.session') || '{}').utilisateur?.avatar_url || '').startsWith('/api/medias/avatars/'),
+      { timeout: DELAI_MS }
+    )
+    await page.waitForSelector('img[src*="/api/medias/avatars/"]', { timeout: DELAI_MS })
+    await capture('08d-photo-profil')
+    const session = JSON.parse(await page.evaluate(() => localStorage.getItem('smartroam.session')))
+    const photo = await fetch(`${urlApi}${session.utilisateur.avatar_url}`)
+    verifier(photo.status === 200 && photo.headers.get('content-type') === 'image/png', `photo servie : HTTP ${photo.status}`)
+  })
+
+  await etape('Double authentification activée, reconnexion avec le code, puis désactivée par PIN', async () => {
+    await cliquerTexte('Activer la double authentification')
+    await attendreTexte('Ou saisissez cette clé')
+    const secret = await page.evaluate(() => document.body.innerText.split('\n').map((ligne) => ligne.trim()).find((ligne) => /^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/.test(ligne)))
+    verifier(secret, 'clé de double authentification non affichée')
+    await page.type('input[aria-label="Code à 6 chiffres"]', codeTOTP(secret))
+    await cliquerLibelle('Activer')
+    await attendreTexte('Désactiver (PIN demandé)')
+    await capture('08e-double-authentification')
+
+    await cliquerTexte('Se déconnecter')
+    await attendreTexte('Créer un compte')
+    await cliquerTexte('Se connecter')
+    await attendreTexte('Bon retour, Awa')
+    await page.type('input[aria-label="Code PIN"]', '2580')
+    await cliquerTexte('Se connecter')
+    await page.waitForSelector('input[aria-label="Code de l’application d’authentification"]', { visible: true, timeout: DELAI_MS })
+    await capture('08f-connexion-code')
+    await page.type('input[aria-label="Code de l’application d’authentification"]', codeTOTP(secret))
+    await cliquerTexte('Se connecter')
+    await attendreTexte('Bonjour Awa')
+
+    await ouvrir('/profil')
+    await cliquerTexte('Désactiver (PIN demandé)')
+    await page.waitForSelector('input[aria-label="Votre code PIN"]', { visible: true, timeout: DELAI_MS })
+    await page.type('input[aria-label="Votre code PIN"]', '2580')
+    await cliquerLibelle('Confirmer')
+    await attendreTexte('Activer la double authentification')
   })
 
   await etape('Pays visités, puis bandeau hors connexion', async () => {
@@ -250,6 +340,20 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
     await capture('15-compte-supprime-introuvable')
   })
 
+  await etape('Support : tableau de bord, pièces d’identité exigées en France', async () => {
+    await attendreTexte('À traiter')
+    await attendreTexte('à vérifier')
+    await capture('15b-tableau-de-bord')
+    await cliquerChoix('Pays', 'France')
+    await page.waitForSelector('textarea[aria-label="Pièces demandées (une par ligne)"]', { visible: true, timeout: DELAI_MS })
+    await page.type('textarea[aria-label="Pièces demandées (une par ligne)"]', 'Passeport en cours de validité\nTitre de séjour')
+    await cliquerTexte('Enregistrer')
+    await attendreTexte('Pièces enregistrées.')
+    await capture('15c-pieces-identite')
+    const france = (await api('/api/pays')).json.pays.find((p) => p.code === 'FR')
+    verifier(!france.piecesKycParDefaut && france.piecesKyc.length === 2, `pièces de la France : ${JSON.stringify(france.piecesKyc)}`)
+  })
+
   // ── Nouvelle cliente ─────────────────────────────────────
   await etape('Inscription complète : informations, forfait, code SMS puis PIN, compte enregistré en une fois', async () => {
     await page.evaluate(() => localStorage.removeItem('smartroam.session'))
@@ -309,5 +413,62 @@ export const jouerParcours = async ({ page, urlApp, urlApi, dossierCaptures, eta
     await capture('20-reconnexion-pin')
     await cliquerTexte('Se connecter')
     await attendreTexte('Bonjour Aya')
+  })
+
+  const connecterApi = async (phoneNumber, pin) => {
+    const reponse = await api('/api/auth/login', { methode: 'POST', corps: { phoneNumber, pin } })
+    verifier(reponse.statut === 200, `connexion de ${phoneNumber} : HTTP ${reponse.statut}`)
+    return reponse.json
+  }
+
+  await etape('Forfait changé, puis retour au pays de résidence déclaré', async () => {
+    await ouvrir('/profil')
+    await attendreTexte('Mon forfait')
+    await attendreTexte('Vérification locale à faire')
+    await capture('21-profil-forfait')
+    await cliquerTexte('Changer de forfait')
+    await attendreTexte('aucun débit réel')
+    await cliquerTexte('Pack Mobilité Essentiel')
+    await capture('22-changer-forfait')
+    await cliquerTexte('Choisir ce forfait')
+    await page.waitForFunction(() => !document.body.innerText.includes('Choisir ce forfait'), { timeout: DELAI_MS })
+
+    await cliquerTexte('Déclarer un changement de lieu de vie')
+    await attendreTexte('Pays de résidence :')
+    await cliquerChoix('Statut de résidence', 'Résident')
+    await capture('23-lieu-de-vie')
+    await cliquerTexte('Enregistrer mon lieu de vie')
+    await page.waitForFunction(() => !document.body.innerText.includes('Enregistrer mon lieu de vie'), { timeout: DELAI_MS })
+
+    // Côté serveur : nouvel abonnement par voyage, client de nouveau résident.
+    const { user, tokens } = await connecterApi('+2250700000011', '7315')
+    const { forfait, abonnement } = (await api(`/api/users/${user.user_id}/abonnement`, { jeton: tokens.access_token })).json
+    verifier(forfait.nom === 'Pack Mobilité Essentiel' && abonnement.billing_cycle === 'PER_TRIP', `abonnement : ${JSON.stringify({ forfait, abonnement })}`)
+    const residence = (await api(`/api/users/${user.user_id}/residence`, { jeton: tokens.access_token })).json
+    verifier(residence.statut === 'RESIDENT' && residence.paysVie === 'CI', `lieu de vie : ${JSON.stringify(residence)}`)
+  })
+
+  await etape('Support : alerte de fraude traitée, installation à l’étranger vérifiée', async () => {
+    await page.evaluate(() => localStorage.removeItem('smartroam.session'))
+    await ouvrir('/bienvenue')
+    await cliquerLibelle('Se connecter en tant que Support Orange (démo)')
+    await attendreTexte('Espace support Orange')
+    await ouvrir('/support')
+    await cliquerTexte('Marquer comme traitée')
+    await attendreTexte('Traitée le')
+    await page.type('input[aria-label="Numéro de téléphone du client"]', '+2250700000011')
+    await cliquerLibelle('Ouvrir la fiche')
+    await attendreTexte('Installation à l’étranger')
+    await attendreTexte('Vérification locale à faire')
+    await cliquerTexte('Identité vérifiée')
+    await attendreTexte('Identité vérifiée sur place')
+    await capture('24-support-installation')
+
+    const { tokens } = await connecterApi('+237690000099', '1470')
+    const { user } = (await api('/api/users?telephone=%2B2250700000011', { jeton: tokens.access_token })).json
+    const { declarations } = (await api(`/api/users/${user.user_id}/residence`, { jeton: tokens.access_token })).json
+    verifier(declarations[0]?.kyc_local_status === 'VERIFIED', `installation : ${JSON.stringify(declarations)}`)
+    const { alertes } = (await api('/api/security/fraud-alerts?ouvertes=true', { jeton: tokens.access_token })).json
+    verifier(alertes.length === 0, `alertes encore ouvertes : ${alertes.length}`)
   })
 }

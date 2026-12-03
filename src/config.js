@@ -64,19 +64,36 @@ if (!env.PIN_PEPPER && estProduction) {
 }
 
 // ── Vérification du numéro par SMS (OTP) ────────────────────
-// demo : code renvoyé dans la réponse (mode démo uniquement) ; console : code
-// journalisé (développement uniquement) ; aucun : pas d'envoi tant qu'un
-// fournisseur SMS réel n'est pas branché (src/utils/otp.js).
-const FOURNISSEURS_OTP = ['aucun', 'console', 'demo']
-const fournisseurOtp = env.OTP_PROVIDER || (modeDemo ? 'demo' : estProduction ? 'aucun' : 'console')
+// L'envoi de SMS est payant : il est simulé tant qu'aucun fournisseur réel
+// n'est branché (src/utils/otp.js).
+// demo : code renvoyé dans la réponse (mode démo uniquement) ; simule : SMS
+// simulé, code renvoyé à l'application et journalisé (hors production, par
+// défaut en développement) ; console : code journalisé seulement ; aucun :
+// pas d'envoi tant qu'un fournisseur SMS réel n'est pas branché.
+const FOURNISSEURS_OTP = ['aucun', 'console', 'simule', 'demo']
+const fournisseurOtp = env.OTP_PROVIDER || (modeDemo ? 'demo' : estProduction ? 'aucun' : 'simule')
 if (!FOURNISSEURS_OTP.includes(fournisseurOtp)) {
   throw new Error(`OTP_PROVIDER invalide : ${fournisseurOtp} (valeurs : ${FOURNISSEURS_OTP.join(', ')})`)
 }
 if (fournisseurOtp === 'demo' && !modeDemo) {
   throw new Error('OTP_PROVIDER=demo est réservé au mode démo : les codes seraient renvoyés dans les réponses')
 }
-if (fournisseurOtp === 'console' && estProduction) {
-  throw new Error('OTP_PROVIDER=console est interdit en production : les codes seraient écrits dans les journaux')
+if ((fournisseurOtp === 'console' || fournisseurOtp === 'simule') && estProduction) {
+  throw new Error(`OTP_PROVIDER=${fournisseurOtp} est interdit en production : les codes seraient exposés`)
+}
+
+// Orange Money (paiement des forfaits, conversions) : API payante, simulée
+// tant qu'elle n'est pas branchée (src/utils/orangeMoney.js).
+const fournisseurOrangeMoney = env.ORANGE_MONEY_PROVIDER || 'simule'
+if (fournisseurOrangeMoney !== 'simule') {
+  throw new Error('ORANGE_MONEY_PROVIDER : seule la simulation (« simule ») est disponible tant que l\'API Orange Money n\'est pas branchée')
+}
+
+// Notifications push : service Expo (gratuit, exige une version de
+// développement de l'application) ou simulation (journal seulement).
+const fournisseurPush = env.PUSH_PROVIDER || (modeDemo || estTest ? 'simule' : 'expo')
+if (!['expo', 'simule'].includes(fournisseurPush)) {
+  throw new Error('PUSH_PROVIDER invalide (valeurs : expo, simule)')
 }
 // Code SMS exigé à l'inscription : par défaut en production et en démo.
 const otpObligatoire = env.OTP_REQUIRED !== undefined ? env.OTP_REQUIRED === 'true' : (estProduction || modeDemo)
@@ -137,6 +154,8 @@ const config = Object.freeze({
     fournisseur: fournisseurOtp,
     obligatoire: otpObligatoire
   }),
+  orangeMoney: Object.freeze({ fournisseur: fournisseurOrangeMoney }),
+  push: Object.freeze({ fournisseur: fournisseurPush }),
 
   cleServiceApi: env.SERVICE_API_KEY || null,
   adminUserIds: Object.freeze(liste(env.ADMIN_USER_IDS)),

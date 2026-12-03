@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Redirect, useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
-import { useForfaits } from '../../api/requetes'
-import { api } from '../../api/services'
-import type { AlerteFraude, NumeroVirtuel, Utilisateur, Verrouillage } from '../../api/types'
+import { useForfaits, useResidence } from '../../api/requetes'
+import { api, urlMedia } from '../../api/services'
+import type { AlerteFraude, DeclarationResidence, NumeroVirtuel, Utilisateur, Verrouillage } from '../../api/types'
 import { useSession } from '../../session/SessionContext'
 import { Avatar, Badge, Bouton, Carte, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
@@ -13,14 +13,15 @@ import {
   formaterDate,
   formaterDateHeure,
   formaterDuree,
-  formaterMontant,
   formaterTelephone,
   nomPays,
   statutKYC,
   statutNumero
 } from '../../utils/format'
+import { LigneAlerte } from '../../composants/LigneAlerte'
 import { LignesInformations } from '../../composants/LignesInformations'
-import { ACTIONS_ALERTE, TYPES_ALERTE, origineAlerte } from '../../utils/fraude'
+import { PiecesIdentite } from '../../composants/PiecesIdentite'
+import { statutKYCLocal, TYPES_RESIDENCE } from '../../utils/profil'
 
 // Fiche d'un client pour le support : identité (KYC), verrouillage du compte,
 // numéros (levée de suspension) et alertes de fraude.
@@ -38,7 +39,7 @@ export default function FicheClient () {
   return (
     <Ecran enTeteNavigation surActualiser={() => { void fiche.refetch() }} actualisation={fiche.isRefetching}>
       <View style={{ alignItems: 'center', gap: espace.s }}>
-        <Avatar nom={user.display_name || 'Client'} tailleCercle={64} />
+        <Avatar nom={user.display_name || 'Client'} uri={urlMedia(user.avatar_url)} tailleCercle={64} />
         <Titre niveau={2}>{user.display_name || 'Client sans nom affiché'}</Titre>
         <Texte secondaire>{formaterTelephone(user.phone_number)}</Texte>
         <Rangee>
@@ -49,8 +50,10 @@ export default function FicheClient () {
         {user.created_at ? <Texte petit secondaire>Client depuis le {formaterDate(user.created_at)}</Texte> : null}
       </View>
       <SectionVerrouillage userId={user.user_id} verrouillage={verrouillage} />
+      <SectionDoubleAuthentification utilisateur={user} />
       <SectionIdentite utilisateur={user} />
       <SectionNumeros userId={user.user_id} />
+      <SectionResidence userId={user.user_id} />
       <SectionAlertes userId={user.user_id} />
     </Ecran>
   )
@@ -92,6 +95,29 @@ function SectionVerrouillage ({ userId, verrouillage }: { userId: string; verrou
   )
 }
 
+// Double authentification : retirée par le support quand le client a perdu
+// son téléphone, après vérification de son identité.
+function SectionDoubleAuthentification ({ utilisateur }: { utilisateur: Utilisateur }) {
+  const actualiser = useActualiserClient(utilisateur.user_id)
+  const retrait = useMutation({ mutationFn: () => api.reinitialiserMFA(utilisateur.user_id), onSuccess: actualiser })
+  const active = utilisateur.mfa_active === true
+  return (
+    <Carte>
+      <EnTeteCarte icone='shield-checkmark-outline' titre='Double authentification' droite={<Badge texte={active ? 'Activée' : 'Désactivée'} ton={active ? 'succes' : 'neutre'} />} />
+      {active
+        ? (
+          <>
+            <Texte petit secondaire>Téléphone perdu : retirez-la uniquement après avoir vérifié l’identité du titulaire. Il pourra la réactiver depuis son profil.</Texte>
+            <Bouton compact variante='danger' titre='Retirer la double authentification' chargement={retrait.isPending} surAppui={() => retrait.mutate()} />
+          </>
+          )
+        : <Texte petit secondaire>Le client se connecte avec son seul PIN.</Texte>}
+      {retrait.data ? <Message texte={retrait.data.message} ton='succes' /> : null}
+      <Message texte={retrait.error ? messageErreur(retrait.error) : null} ton='danger' />
+    </Carte>
+  )
+}
+
 function SectionIdentite ({ utilisateur }: { utilisateur: Utilisateur }) {
   const actualiser = useActualiserClient(utilisateur.user_id)
   const modification = useMutation({
@@ -108,6 +134,7 @@ function SectionIdentite ({ utilisateur }: { utilisateur: Utilisateur }) {
       <EnTeteCarte icone='id-card-outline' titre="Vérification d'identité (KYC)" droite={<Badge {...statutKYC(statut)} />} />
       <Texte petit secondaire>Informations déclarées à l’inscription :</Texte>
       <LignesInformations utilisateur={utilisateur} forfait={forfait} anciennete={false} />
+      {statut !== 'VERIFIED' ? <PiecesIdentite pays={utilisateur.current_residence_country || utilisateur.country_of_residence} /> : null}
       {statut === 'VERIFIED' && utilisateur.kyc_verified_at ? <Ligne libelle='Vérifiée le' valeur={formaterDate(utilisateur.kyc_verified_at)} /> : null}
       <Texte petit secondaire>Une identité vérifiée affiche le badge « identité vérifiée » sur le profil miroir du client à l’étranger.</Texte>
       <Rangee>
@@ -167,20 +194,60 @@ function SectionAlertes ({ userId }: { userId: string }) {
       {alertes.isPending ? <Chargement /> : null}
       <Message texte={alertes.error ? messageErreur(alertes.error) : null} ton='danger' />
       {alertes.isSuccess && alertes.data.alertes.length === 0 ? <EtatVide icone='shield-checkmark-outline' texte='Aucune alerte pour ce client.' /> : null}
-      {(alertes.data?.alertes || []).map((alerte: AlerteFraude, index) => (
-        <View key={alerte.alert_id || index} style={{ gap: 2 }}>
-          <Rangee>
-            <Texte gras>{TYPES_ALERTE[alerte.alert_type] || alerte.alert_type}</Texte>
-            <Badge texte={`Score ${alerte.anomaly_score}/100`} ton={alerte.anomaly_score >= 80 ? 'danger' : 'alerte'} />
-          </Rangee>
-          <Texte petit secondaire>
-            {ACTIONS_ALERTE[alerte.action_taken] || alerte.action_taken}
-            {origineAlerte(alerte.triggered_by?.origine)}
-            {alerte.triggered_by?.montant ? ` · ${formaterMontant(alerte.triggered_by.montant, alerte.triggered_by.devise || 'XAF')}` : ''}
-            {alerte.created_at ? ` · ${formaterDateHeure(alerte.created_at)}` : ''}
-          </Texte>
-        </View>
-      ))}
+      {(alertes.data?.alertes || []).map((alerte: AlerteFraude, index) => <LigneAlerte key={alerte.alert_id || index} alerte={alerte} />)}
     </Carte>
+  )
+}
+
+// Installations à l'étranger (residence_declaration) : vérification d'identité
+// sur place, puis transfert de la facturation et d'Orange Money à la filiale.
+function SectionResidence ({ userId }: { userId: string }) {
+  const residence = useResidence(userId)
+  const declarations = residence.data?.declarations || []
+  if (residence.isSuccess && declarations.length === 0) return null
+  return (
+    <Carte>
+      <EnTeteCarte icone='home-outline' titre='Installation à l’étranger' />
+      {residence.isPending ? <Chargement /> : null}
+      <Message texte={residence.error ? messageErreur(residence.error) : null} ton='danger' />
+      {declarations.map((declaration) => <LigneDeclaration key={declaration.declaration_id} userId={userId} declaration={declaration} />)}
+    </Carte>
+  )
+}
+
+function LigneDeclaration ({ userId, declaration }: { userId: string; declaration: DeclarationResidence }) {
+  const client = useQueryClient()
+  const suivi = useMutation({
+    mutationFn: (corps: Parameters<typeof api.suivreResidence>[2]) => api.suivreResidence(userId, declaration.declaration_id, corps),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['residence', userId] }) }
+  })
+  const statut = declaration.kyc_local_status
+  return (
+    <View style={{ gap: espace.xs }}>
+      <Rangee>
+        <Texte gras>{drapeau(declaration.origin_country)} → {drapeau(declaration.destination_country)} {nomPays(declaration.destination_country)}</Texte>
+        <Badge {...statutKYCLocal(statut)} />
+      </Rangee>
+      <Texte petit secondaire>
+        {TYPES_RESIDENCE[declaration.residence_type] || declaration.residence_type}
+        {declaration.declared_at ? ` · déclarée le ${formaterDate(declaration.declared_at)}` : ''}
+      </Texte>
+      <Rangee>
+        {statut === 'NOT_STARTED' ? <Bouton compact variante='secondaire' titre='Commencer la vérification' desactive={suivi.isPending} surAppui={() => suivi.mutate({ kycLocalStatus: 'IN_PROGRESS' })} /> : null}
+        {statut !== 'VERIFIED' ? <Bouton compact titre='Identité vérifiée' icone='checkmark' desactive={suivi.isPending} surAppui={() => suivi.mutate({ kycLocalStatus: 'VERIFIED' })} /> : null}
+        {statut !== 'REJECTED' && statut !== 'VERIFIED' ? <Bouton compact variante='danger' titre='Refuser' desactive={suivi.isPending} surAppui={() => suivi.mutate({ kycLocalStatus: 'REJECTED' })} /> : null}
+      </Rangee>
+      <Ligne libelle='Facturation transférée' valeur={declaration.billing_transferred ? 'Oui' : 'Non'} />
+      <Ligne libelle='Orange Money transféré' valeur={declaration.orange_money_transferred ? 'Oui' : 'Non'} />
+      {statut === 'VERIFIED' && (!declaration.billing_transferred || !declaration.orange_money_transferred)
+        ? (
+          <Rangee>
+            {!declaration.billing_transferred ? <Bouton compact variante='secondaire' titre='Facturation transférée' desactive={suivi.isPending} surAppui={() => suivi.mutate({ billingTransferred: true })} /> : null}
+            {!declaration.orange_money_transferred ? <Bouton compact variante='secondaire' titre='Orange Money transféré' desactive={suivi.isPending} surAppui={() => suivi.mutate({ orangeMoneyTransferred: true })} /> : null}
+          </Rangee>
+          )
+        : null}
+      <Message texte={suivi.error ? messageErreur(suivi.error) : null} ton='danger' />
+    </View>
   )
 }

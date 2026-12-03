@@ -52,7 +52,12 @@ describe('base réelle du 02/12/2026', () => {
 
   test('référentiel : pays (monnaie, eSIM) et forfaits proposés à l\'inscription', async () => {
     const pays = (await app.appel('GET', '/api/pays')).json.pays
-    assert.deepEqual(pays.find((p) => p.code === 'CM'), { code: 'CM', nom: 'Cameroun', numerosDisponibles: true, zoneRoaming: null, devise: 'XAF', esimDisponible: true })
+    const { PIECES_KYC_PAR_DEFAUT } = requerir('src/controllers/paysControllers')
+    // kyc_requirements vaut {} dans la base réelle : liste générique, signalée comme telle.
+    assert.deepEqual(pays.find((p) => p.code === 'CM'), {
+      code: 'CM', nom: 'Cameroun', numerosDisponibles: true, zoneRoaming: null, devise: 'XAF', esimDisponible: true,
+      regulateur: 'ARTAC', piecesKyc: [...PIECES_KYC_PAR_DEFAUT], piecesKycParDefaut: true, remarquesKyc: null
+    })
     const forfaits = (await app.appel('GET', '/api/forfaits')).json.forfaits
     assert.deepEqual(forfaits.map((f) => [f.nom, f.prix, f.facturation]), [
       ['Smart Roam Free', 0, 'FREE'],

@@ -14,7 +14,7 @@ const REGLE = 'e0000000-0000-4000-8000-000000000001'
 const { faux, requerir } = preparer({
   tables: {
     users: [
-      { user_id: U, phone_number: '+237699000001', country_of_residence: 'CM', kyc_status: 'VERIFIED', display_name: 'Awa Mbarga' },
+      { user_id: U, phone_number: '+237699000001', country_of_residence: 'CM', kyc_status: 'VERIFIED', display_name: 'Awa Mbarga', orange_money_account_id: '+237699000001' },
       { user_id: U2, phone_number: '237699000002', country_of_residence: 'CM', kyc_status: 'PENDING' }
     ],
     country: [
@@ -150,10 +150,19 @@ describe('change de devises', () => {
     assert.equal(faux.tables.currency_transaction.length, 0)
   })
 
+  test('sans numéro Orange Money : conversion refusée (ORANGE_MONEY_REQUIS), rien n\'est débité', async () => {
+    const sensibleU2 = genererJetonSensible({ userId: U2, role: 'USER', sessionId: 'session-u2' }).access_token
+    const refus = await app.appel('POST', '/api/currency/confirm', { jeton: sensibleU2, corps: { ...demande, userId: U2 } })
+    assert.deepEqual([refus.statut, refus.json.code, refus.json.champ], [400, 'ORANGE_MONEY_REQUIS', 'orangeMoneyAccountId'])
+    assert.equal(faux.tables.currency_transaction.length, 0)
+  })
+
   test('confirmation idempotente : rejeu identique, corps différent refusé', async () => {
     const entetes = { 'idempotency-key': 'achat-2026-11-19-0001' }
     const premiere = await app.appel('POST', '/api/currency/confirm', { jeton: jetonSensible, entetes, corps: demande })
     assert.deepEqual([premiere.statut, premiere.json.controleFraude.statut], [201, 'NORMAL'])
+    // Réglée par Orange Money (simulé) : référence conservée avec la transaction.
+    assert.match(premiere.json.transaction.orange_money_ref, /^OM-PAIEMENT-SIMULE-[0-9A-F]{12}$/)
     const rejeu = await app.appel('POST', '/api/currency/confirm', { jeton: jetonSensible, entetes, corps: demande })
     assert.equal(rejeu.entetes.get('idempotent-replayed'), 'true')
     assert.equal(rejeu.json.transaction.transaction_id, premiere.json.transaction.transaction_id)

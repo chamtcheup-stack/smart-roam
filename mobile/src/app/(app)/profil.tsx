@@ -1,18 +1,24 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
-import { useActualiserTout, useConsentements, useForfaits } from '../../api/requetes'
+import { useAbonnement, useActualiserTout, useConsentements, useResidence } from '../../api/requetes'
 import { api } from '../../api/services'
 import type { Consentement } from '../../api/types'
+import { CompteOrangeMoney } from '../../composants/CompteOrangeMoney'
 import { ConfirmationPIN, jetonSensibleValide, oublierJetonSensible } from '../../composants/ConfirmationPIN'
+import { DoubleAuthentification } from '../../composants/DoubleAuthentification'
 import { EtatServeur } from '../../composants/EtatServeur'
 import { LignesInformations } from '../../composants/LignesInformations'
+import { PhotoProfil } from '../../composants/PhotoProfil'
+import { PiecesIdentite } from '../../composants/PiecesIdentite'
 import { useSession } from '../../session/SessionContext'
-import { Avatar, Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Texte, Titre } from '../../ui/composants'
+import { Badge, Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { drapeau, formaterDate, formaterTelephone, libelleTypeDonnee, nomPays } from '../../utils/format'
 import { verifierNouveauPin } from '../../utils/pin'
+import { atoutsForfait, echeanceAbonnement, prixForfait, statutKYCLocal, TYPES_RESIDENCE } from '../../utils/profil'
 
 export default function Profil () {
   const { utilisateur, deconnecter } = useSession()
@@ -28,7 +34,7 @@ export default function Profil () {
   return (
     <Ecran>
       <View style={{ alignItems: 'center', gap: espace.s }}>
-        <Avatar nom={utilisateur.display_name || 'Smart Roam'} tailleCercle={72} />
+        <PhotoProfil />
         <Titre niveau={2}>{utilisateur.display_name || 'Mon compte'}</Titre>
         <Texte secondaire>{formaterTelephone(utilisateur.phone_number)}</Texte>
         <Rangee>
@@ -39,8 +45,11 @@ export default function Profil () {
       </View>
 
       <MesInformations />
+      <MonForfait />
+      <CompteOrangeMoney />
       <NomAffiche />
       <Confidentialite />
+      <DoubleAuthentification active={utilisateur.mfa_active === true} />
       <ChangementPin />
 
       <Carte>
@@ -119,15 +128,74 @@ function MesInformations () {
   const { utilisateur } = useSession()
   const userId = utilisateur?.user_id || ''
   const fiche = useQuery({ queryKey: ['profil', userId], queryFn: () => api.ficheClient(userId), enabled: Boolean(userId) })
-  const forfaits = useForfaits()
+  const residence = useResidence()
   const profil = fiche.data?.user
-  const forfait = (forfaits.data || []).find((f) => f.id === profil?.plan_id)
+  // Dernière installation à l'étranger, tant que le client vit hors de son pays de résidence.
+  const installation = profil && profil.residence_status && profil.residence_status !== 'RESIDENT'
+    ? (residence.data?.declarations || [])[0]
+    : undefined
   return (
     <Carte>
       <EnTeteCarte icone='person-outline' titre='Mes informations' />
       {fiche.isPending ? <Chargement /> : null}
       <Message texte={fiche.error ? messageErreur(fiche.error) : null} ton='danger' />
-      {profil ? <LignesInformations utilisateur={profil} forfait={forfait} /> : null}
+      {profil ? <LignesInformations utilisateur={profil} avecForfait={false} /> : null}
+      {profil && profil.kyc_status !== 'VERIFIED' ? <PiecesIdentite pays={profil.current_residence_country || profil.country_of_residence} /> : null}
+      {installation
+        ? (
+          <Rangee>
+            <Texte petit secondaire>{TYPES_RESIDENCE[installation.residence_type] || installation.residence_type}</Texte>
+            <Badge {...statutKYCLocal(installation.kyc_local_status)} />
+          </Rangee>
+          )
+        : null}
+      <Bouton compact variante='secondaire' icone='home-outline' titre='Déclarer un changement de lieu de vie' surAppui={() => router.push('/lieu-de-vie')} />
+    </Carte>
+  )
+}
+
+// Forfait et abonnement : échéance, renouvellement automatique (mensuel), changement.
+function MonForfait () {
+  const { utilisateur } = useSession()
+  const abonnement = useAbonnement()
+  const actualiserTout = useActualiserTout()
+  const renouvellement = useMutation({
+    mutationFn: (autoRenew: boolean) => api.modifierAbonnement(utilisateur?.user_id || '', { autoRenew }),
+    onSuccess: () => { void actualiserTout() }
+  })
+  const forfait = abonnement.data?.forfait
+  const enCours = abonnement.data?.abonnement
+  const echeance = echeanceAbonnement(enCours)
+  return (
+    <Carte>
+      <EnTeteCarte icone='pricetag-outline' titre='Mon forfait' />
+      {abonnement.isPending ? <Chargement /> : null}
+      <Message texte={abonnement.error ? messageErreur(abonnement.error) : null} ton='danger' />
+      {abonnement.isSuccess && !forfait ? <Texte secondaire>Aucun forfait choisi.</Texte> : null}
+      {forfait
+        ? (
+          <>
+            <Rangee><Texte gras>{forfait.nom}</Texte><Badge texte={prixForfait(forfait)} ton='primaire' /></Rangee>
+            <Texte petit secondaire>{atoutsForfait(forfait).join(' · ')}</Texte>
+            {echeance ? <Ligne libelle='Période en cours' valeur={echeance} /> : null}
+          </>
+          )
+        : null}
+      {enCours?.billing_cycle === 'MONTHLY'
+        ? (
+          <Bouton
+            compact
+            variante='discret'
+            titre={enCours.auto_renew ? 'Désactiver le renouvellement automatique' : 'Activer le renouvellement automatique'}
+            chargement={renouvellement.isPending}
+            surAppui={() => renouvellement.mutate(!enCours.auto_renew)}
+          />
+          )
+        : null}
+      <Message texte={renouvellement.error ? messageErreur(renouvellement.error) : null} ton='danger' />
+      <Bouton compact variante='secondaire' icone='swap-horizontal-outline' titre='Changer de forfait' surAppui={() => router.push('/forfait')} />
+      {enCours?.orange_money_mandate_id ? <Ligne libelle='Prélèvement Orange Money' valeur='Autorisé' /> : null}
+      <Texte petit secondaire>Paiements Orange Money simulés : aucun montant n’est réellement débité.</Texte>
     </Carte>
   )
 }
@@ -188,7 +256,9 @@ function LigneConsentement ({ consentement }: { consentement: Consentement }) {
       </Rangee>
       <Texte petit secondaire>
         {consentement.legal_basis === 'CONTRACTUAL' ? 'Nécessaire au service (30 jours)' : 'Votre accord'}
-        {consentement.expires_at ? ` · jusqu'au ${formaterDate(consentement.expires_at)}` : ''}
+        {consentement.etat === 'REFUSE' && consentement.revoked_at
+          ? ` · retiré le ${formaterDate(consentement.revoked_at)}`
+          : consentement.expires_at ? ` · jusqu'au ${formaterDate(consentement.expires_at)}` : ''}
       </Texte>
       <Bouton compact variante={consentement.etat === 'ACCORDE' ? 'danger' : 'secondaire'} titre={consentement.etat === 'ACCORDE' ? 'Retirer mon accord' : 'Accorder'} chargement={retrait.isPending} surAppui={() => retrait.mutate()} />
       <Message texte={retrait.error ? messageErreur(retrait.error) : null} ton='danger' />

@@ -22,6 +22,7 @@
 
 const supabase = require('../supabase')
 const logger = require('../utils/logger')
+const { notifier } = require('../utils/notifications')
 const {
   donnees,
   executerSansEchec,
@@ -243,10 +244,14 @@ const suspendreNumeroVirtuel = async (userId) => {
   logger.warn('Numéros virtuels suspendus (activité frauduleuse suspectée)', { userId })
 }
 
-// Pas de canal de notification branché : trace pour le support.
-const notifierUtilisateur = (userId, typeAnomalie) => {
-  logger.info('Notification sécurité à envoyer à l\'utilisateur', { userId, typeAnomalie })
-}
+// Le titulaire est prévenu (centre de notifications et push) : si ce n'est
+// pas lui, il contacte le support ; sinon le support lève la suspension.
+const notifierUtilisateur = (userId, typeAnomalie) => notifier(userId, {
+  type: 'NUMBER_SUSPENDED',
+  titre: 'Numéro suspendu par précaution',
+  message: 'Une activité inhabituelle a été détectée sur votre compte. Contactez le support Orange pour vérifier votre identité et réactiver votre numéro.',
+  donnees: { typeAnomalie }
+})
 
 const mettreAJourProfilML = (userId, profil, scoreAnomalie) => executerSansEchec(
   supabase.from('fraud_profile').update({
@@ -331,7 +336,7 @@ const detectionFraudeIA = async (userId, transaction, { maintenant = new Date() 
   if (action === ACTION_ALERTE) return { statut: 'ALERTE', scoreAnomalie, typeAnomalie }
 
   await suspendreNumeroVirtuel(userId)
-  notifierUtilisateur(userId, typeAnomalie)
+  await notifierUtilisateur(userId, typeAnomalie)
   return { statut: 'SUSPENDU', scoreAnomalie, typeAnomalie }
 }
 

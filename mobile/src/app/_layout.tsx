@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ErreurApi } from '../api/client'
 import { BandeauHorsLigne } from '../composants/BandeauHorsLigne'
 import { installerConnectivite } from '../session/connectivite'
+import { useNotificationsPush } from '../session/notificationsPush'
 import { SessionProvider, useSession } from '../session/SessionContext'
 import { useTheme } from '../ui/theme'
 
@@ -29,6 +30,8 @@ function ViderCacheAuChangementDeCompte () {
   useEffect(() => {
     client.clear()
   }, [identifiant, client])
+  // Notifications push : jeton enregistré pour le compte connecté (si possible).
+  useNotificationsPush(identifiant)
   return null
 }
 
@@ -53,6 +56,9 @@ function Navigation () {
         <Stack.Screen name='client/[userId]' options={{ title: 'Fiche client' }} />
         <Stack.Screen name='voyage-nouveau' options={{ title: 'Déclarer un voyage', presentation: 'modal' }} />
         <Stack.Screen name='serveur' options={{ title: 'Adresse du serveur', presentation: 'modal' }} />
+        <Stack.Screen name='forfait' options={{ title: 'Changer de forfait', presentation: 'modal' }} />
+        <Stack.Screen name='lieu-de-vie' options={{ title: 'Mon lieu de vie', presentation: 'modal' }} />
+        <Stack.Screen name='notifications' options={{ title: 'Notifications' }} />
       </Stack>
       <BandeauHorsLigne />
     </>

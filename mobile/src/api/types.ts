@@ -14,10 +14,15 @@ export type ReponseConnexion = Schemas['ReponseConnexion']
 export type ReponseOtp = Schemas['ReponseOtp']
 export type Verrouillage = Schemas['Verrouillage']
 export type FicheClient = Schemas['FicheClient']
+export type PreparationMFA = Schemas['PreparationMFA']
+export type Notification = Schemas['Notification']
+export type TypeNotification = Notification['type']
 
 // Référentiel
 export type Pays = Schemas['Pays']
 export type Forfait = Schemas['Forfait']
+export type Abonnement = Schemas['Abonnement']
+export type DeclarationResidence = Schemas['DeclarationResidence']
 export type Page = Schemas['Page']
 
 // Voyages, numéros, renvois, eSIM
@@ -34,6 +39,8 @@ export type Condition = Schemas['Condition']
 export type ActionRenvoi = Schemas['ActionRenvoi']
 export type RegleRenvoi = Schemas['RegleRenvoi']
 export type Esim = Schemas['Esim']
+export type ReponseCoffre = Schemas['ReponseCoffre']
+export type ContenuCoffre = ReponseCoffre['contenu']
 
 // Profil miroir et consentements
 export type ProfilMiroir = Schemas['ProfilMiroir']
@@ -43,11 +50,14 @@ export type Consentement = Schemas['ConsentementEtat']
 export type Corridor = Schemas['Corridor']
 export type Devis = Schemas['Devis']
 export type Transaction = Schemas['Transaction']
+export type Paiement = Schemas['Paiement']
 
 // Exploitation (support)
 export type Pool = Schemas['Pool']
 export type LigneJIT = Schemas['LigneJIT']
 export type AlerteFraude = Schemas['AlerteFraude']
+export type TableauDeBord = Schemas['TableauDeBord']
+export type StockCritique = Schemas['StockCritique']
 
 // Mode démo
 export type CompteDemo = Schemas['CompteDemo']

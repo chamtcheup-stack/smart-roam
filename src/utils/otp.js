@@ -54,14 +54,18 @@ const FOURNISSEURS = {
   console: async (telephone, message) => {
     logger.info('SMS simulé (OTP_PROVIDER=console, développement uniquement)', { telephone: logger.masquerTelephone(telephone), message })
   },
+  // SMS payant : simulé, le code est rendu à l'application (hors production).
+  simule: async (telephone, message) => {
+    logger.info('SMS simulé (OTP_PROVIDER=simule, hors production)', { telephone: logger.masquerTelephone(telephone), message })
+  },
   aucun: async () => {
     throw indisponible('Vérification par SMS momentanément indisponible : réessayez plus tard ou contactez le support Orange')
   }
 }
 
 // Envoie un nouveau code. Retourne { expireDansSecondes, renvoiPossibleDansSecondes,
-// codeDemo? (démo), codeDansJournalServeur? (développement : l'application
-// indique où lire le code, aucun SMS n'étant envoyé) }.
+// codeDemo? (démo), codeSimule? (SMS simulé, service payant : l'application
+// affiche le code), codeDansJournalServeur? (code écrit dans le journal) }.
 const envoyerCode = async (telephone, motif, { maintenant = Date.now() } = {}) => {
   const identifiant = cle(telephone, motif)
   const existant = codes.get(identifiant)
@@ -79,6 +83,7 @@ const envoyerCode = async (telephone, motif, { maintenant = Date.now() } = {}) =
     expireDansSecondes: DUREE_VALIDITE_MS / 1000,
     renvoiPossibleDansSecondes: DELAI_RENVOI_MS / 1000,
     ...(config.otp.fournisseur === 'demo' ? { codeDemo: code } : {}),
+    ...(config.otp.fournisseur === 'simule' ? { codeSimule: code } : {}),
     ...(config.otp.fournisseur === 'console' ? { codeDansJournalServeur: true } : {})
   }
 }

@@ -24,11 +24,14 @@ export const corpsInvalide: ArgumentsAppel<'/api/auth/otp', 'post'> = [{ corps: 
 
 // Réponses typées par la spécification
 export const reponseValide: ReponseAppel<'/api/pays', 'get'> = {
-  pays: [{ code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: null, devise: 'EUR', esimDisponible: true }],
+  pays: [{
+    code: 'FR', nom: 'France', numerosDisponibles: true, zoneRoaming: null, devise: 'EUR', esimDisponible: true,
+    regulateur: 'ARCEP', piecesKyc: ['Passeport'], piecesKycParDefaut: false, remarquesKyc: null
+  }],
   total: 1
 }
 export const reponseInvalide: ReponseAppel<'/api/pays', 'get'> = {
   // @ts-expect-error — numerosDisponibles est un booléen
-  pays: [{ code: 'FR', nom: 'France', numerosDisponibles: 'oui', zoneRoaming: null, devise: 'EUR', esimDisponible: true }],
+  pays: [{ code: 'FR', nom: 'France', numerosDisponibles: 'oui', zoneRoaming: null, devise: 'EUR', esimDisponible: true, regulateur: null, piecesKyc: [], piecesKycParDefaut: true, remarquesKyc: null }],
   total: 1
 }

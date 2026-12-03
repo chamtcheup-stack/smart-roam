@@ -15,7 +15,7 @@ npm install
 cp .env.example .env        # puis renseigner SUPABASE_URL, SUPABASE_KEY, JWT_SECRET…
 npm run dev                 # rechargement automatique (node --watch)
 npm start                   # production
-npm test                    # 237 tests, sans réseau ni base réelle
+npm test                    # 247 tests, sans réseau ni base réelle
 npm run verifier:schema     # compare votre base Supabase au schéma attendu (lecture seule)
 npm run demo                # démonstration commentée (données fictives, aucune base)
 npm run demo:serveur        # API de démonstration pour l'application mobile
@@ -80,15 +80,17 @@ Les numéros français utilisent la plage 06 39 98 xx xx, que l'ARCEP réserve a
 | `SERVICE_API_KEY` | non | Clé des appels machine-à-machine (en-tête `x-api-key`), ex. plateforme SIP. |
 | `ADMIN_USER_IDS` | non | `user_id` des administrateurs (séparés par des virgules). |
 | `CORS_ORIGINS` | non | Origines navigateur autorisées. Vide en dev = Expo web (`localhost:8081`). |
-| `OTP_PROVIDER` | **oui en production** | Fournisseur des codes SMS : `aucun` (défaut en production : inscription impossible tant qu'un fournisseur réel n'est pas branché), `console` (développement), `demo` (mode démo). |
+| `OTP_PROVIDER` | **oui en production** | Fournisseur des codes SMS : `aucun` (défaut en production : inscription impossible tant qu'un fournisseur réel n'est pas branché), `simule` (défaut en développement : l'envoi de SMS est payant, le code est renvoyé à l'application dans `codeSimule`), `console` (code écrit dans le journal), `demo` (mode démo). `simule` et `console` sont refusés en production. |
+| `ORANGE_MONEY_PROVIDER` | non | `simule` (seul fournisseur, défaut) : l'API Orange Money est payante ; mandats et paiements reçoivent une référence `OM-…-SIMULE-…`, sans aucun débit réel. |
+| `PUSH_PROVIDER` | non | Notifications push : `expo` (service gratuit d'Expo, défaut) ou `simule` (journal seulement ; défaut en test et en démo). |
 | `OTP_REQUIRED` | non | Code SMS exigé à l'inscription (`true` par défaut en production et en démo). |
 | `DEMO_MODE` | non | `true` : mode démo (données fictives en mémoire). Refusé en production. |
 | `TRUST_PROXY` | derrière un proxy | `1`, `loopback`… pour que l'IP réelle du client soit utilisée (WAF, limitations). |
-| `ENCRYPTION_KEYS` | si chiffrement utilisé | Trousseau AES-256-GCM `v1:<64 hex>[:AAAA-MM-JJ],v2:…` (dernière = courante). |
+| `ENCRYPTION_KEYS` | recommandé en production | Trousseau AES-256-GCM `v1:<64 hex>[:AAAA-MM-JJ],v2:…` (dernière = courante). Chiffre aussi les secrets stockés en base (double authentification, coffre hors connexion) ; à défaut, une clé dérivée de `JWT_SECRET` est utilisée, et changer ce secret rendrait ces valeurs illisibles. |
 | `PARTNER_TLS_PINS`, `PARTNER_TLS_PINS_EXPIRES_AT` | non | Empreintes SPKI SHA-256 des partenaires (certificate pinning). |
 | `ECB_RATES_ENABLED` | non | Taux de référence BCE pour les paires hors EUR/XAF/XOF (`true` par défaut). |
 | `JIT_INTERVAL_MINUTES` | non | Fréquence du réapprovisionnement automatique des pools DID (`0` = désactivé). |
-| `MAINTENANCE_INTERVAL_MINUTES` | non | Clôture des voyages échus, expiration des forfaits eSIM, purge des sessions (`60` par défaut). |
+| `MAINTENANCE_INTERVAL_MINUTES` | non | Clôture des voyages échus, expiration des forfaits eSIM, purge des sessions, renouvellement des forfaits mensuels, purge des coffres hors connexion échus (`60` par défaut). |
 | `SUPABASE_TIMEOUT_MS` | non | Délai maximal d'une requête vers la base (`8000`) : au-delà, réponse 503 au lieu d'une requête bloquée. |
 | `LIMITE_CONNEXIONS_IP_15MIN`, `LIMITE_ECHECS_CONNEXION_IP_15MIN`, `LIMITE_INSCRIPTIONS_IP_HEURE`, `WAF_MAX_REQUETES_SECONDE` | non | Seuils par adresse IP, élevés par défaut : les opérateurs mobiles partagent une IP entre des milliers d'abonnés (CGNAT). |
 | `LOG_FORMAT` | non | `texte` ou `json` (une ligne JSON par évènement, pour un outil de supervision). |
@@ -182,23 +184,40 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 | Méthode | Chemin | Accès | Description |
 |---|---|---|---|
 | GET | `/api/health`, `/api/ready` | 🌐 | Supervision (processus / base) |
-| GET | `/api/pays` | 🌐 | Pays référencés (résidence, destinations avec numéro disponible, monnaie, eSIM) |
+| GET | `/api/pays` | 🌐 | Pays référencés (résidence, destinations avec numéro disponible, monnaie, eSIM, pièces d'identité demandées) |
+| PUT | `/api/pays/:code/kyc` | 🛡️ | Pièces d'identité exigées par le régulateur du pays (`country.kyc_requirements`) |
 | GET | `/api/forfaits` | 🌐 | Forfaits proposés à l'inscription (table `subscription_plan`, actifs, du moins cher au plus cher) |
 | POST | `/api/auth/otp` | 🌐 | Code de vérification par SMS (inscription, PIN oublié) |
-| POST | `/api/auth/login`, `/api/auth/refresh` | 🌐 | Connexion, renouvellement des jetons |
+| POST | `/api/auth/login`, `/api/auth/refresh` | 🌐 | Connexion (code `codeMfa` en plus du PIN si la double authentification est activée), renouvellement des jetons |
 | POST | `/api/auth/pin-oublie` | 🌐 | Nouveau PIN après code SMS |
 | POST | `/api/auth/logout`, `/api/auth/logout-all` | 👤 | Déconnexion |
 | POST | `/api/users/register` | 🌐 | Inscription (code SMS exigé en production) |
 | GET | `/api/users?telephone=` | 🛡️ | Rechercher un client : fiche et état du verrouillage du compte (consultation tracée) |
-| GET / PUT / DELETE | `/api/users/:userId` | 👤 / 👤 / 👤 🔐 | Profil et rôle / nom affiché (profils miroir resynchronisés) / suppression logique |
+| GET / PUT / DELETE | `/api/users/:userId` | 👤 / 👤 / 👤 🔐 | Profil et rôle / nom affiché (profils miroir resynchronisés) et numéro Orange Money / suppression logique |
+| PUT / DELETE | `/api/users/:userId/photo` | 👤 | Photo de profil (JPEG, PNG ou WebP vérifié, 2 Mo au plus) / retrait |
+| GET | `/api/medias/avatars/:userId/:fichier` | 🌐 | Photo de profil (nom de fichier aléatoire, non devinable) |
+| GET | `/api/users/:userId/notifications` | 👤 | Centre de notifications (`?nonLues=true`, paginé) |
+| PUT | `/api/users/:userId/notifications/lues` | 👤 | Marquer des notifications (ou toutes) comme lues |
+| PUT | `/api/users/:userId/push-token` | 👤 | Jeton push Expo de l'appareil (`null` : plus de push) |
 | GET | `/api/users/:userId/numbers` | 👤 | Numéros virtuels (paginé) |
 | PUT | `/api/users/:userId/kyc` | 🛡️ | Statut KYC |
+| GET | `/api/users/:userId/abonnement` | 👤 | Forfait et abonnement en cours (échéance, renouvellement) |
+| PUT | `/api/users/:userId/abonnement` | 👤 | Changer de forfait (`planId` ; forfait payant : mandat Orange Money simulé, premier mois payé) ou de renouvellement automatique (`autoRenew`) |
+| GET | `/api/users/:userId/residence` | 👤 | Lieu de vie et installations à l'étranger |
+| POST | `/api/users/:userId/residence` | 👤 | Déclarer un changement de lieu de vie |
+| PUT | `/api/users/:userId/residence/:declarationId` | 🛡️ | Suivi d'une installation : vérification d'identité sur place, transferts |
 | POST | `/api/security/pin/create`, `/pin/verify` | 👤 | PIN : création / changement, vérification |
 | POST | `/api/security/pin/unlock` | 🛡️ | Lever le verrouillage anti-force brute d'un compte |
 | POST | `/api/security/waf/analyze` | 🛡️ | Simulation du WAF sur une charge utile |
-| GET | `/api/security/fraud-alerts` | 🛡️ | Alertes de fraude (filtre `?userId=`) |
+| GET | `/api/security/fraud-alerts` | 🛡️ | Alertes de fraude (filtres `?userId=`, `?ouvertes=true`) |
+| PUT | `/api/security/fraud-alerts/:alertId/resolve` | 🛡️ | Marquer une alerte comme traitée |
 | PUT | `/api/security/numbers/:numberId/reactivate` | 🛡️ | Lever la suspension anti-fraude d'un numéro |
-| POST | `/api/declarations/new` | 👤 🔑 | Déclarer un voyage (attribue le numéro) |
+| POST | `/api/security/mfa/preparer`, `/mfa/activer` | 👤 | Double authentification : secret et lien `otpauth://`, puis premier code (secret chiffré en base) |
+| POST | `/api/security/mfa/desactiver` | 👤 🔐 | Désactiver la double authentification |
+| POST | `/api/security/mfa/reinitialiser` | 🛡️ | Retirer la double authentification d'un client (téléphone perdu) |
+| GET | `/api/support/tableau-de-bord` | 🛡️ | Tableau de bord : à traiter (identités, alertes, numéros suspendus, installations, stocks critiques) et activité |
+| POST | `/api/declarations/new` | 👤 🔑 | Déclarer un voyage (attribue le numéro ; forfait « par voyage » : prélèvement Orange Money simulé) |
+| POST | `/api/declarations/:declarationId/coffre` | 👤 | Coffre hors connexion : numéro, eSIM et nom affiché (copie chiffrée dans `local_vault`) |
 | GET | `/api/declarations/:userId` | 👤 | Déclarations (paginé) |
 | PUT | `/api/declarations/:declarationId/cancel` | 👤 | Annuler (numéro mis en parking) |
 | POST | `/api/geolocalisation/arrivee` | 👤 | Signaux bruts `{ mcc, mnc, ssid, cellId, cellIdConfirmation, paysIP }` → arrivée / retour |
@@ -211,7 +230,7 @@ Spécification complète : [`docs/openapi.yaml`](docs/openapi.yaml). Un test vé
 | GET | `/api/esim/:userId` | 👤 | eSIM (paginé) |
 | GET | `/api/currency/corridors` | 👤 | Corridors ouverts |
 | POST | `/api/currency/preview` | 👤 | Devis de conversion |
-| POST | `/api/currency/confirm` | 👤 🔐 🔑 | Conversion (contrôle anti-fraude inclus) |
+| POST | `/api/currency/confirm` | 👤 🔐 🔑 | Conversion (contrôle anti-fraude inclus), réglée par Orange Money simulé (`orange_money_ref`) ; numéro Orange Money exigé |
 | GET | `/api/currency/history/:userId` | 👤 | Transactions (paginé) |
 | POST | `/api/mirror/sync`, `/api/mirror/consent` | 👤 | Profil miroir, consentements |
 | GET | `/api/mirror/:userId` | 👤 | Profils miroir (paginé) |
@@ -276,7 +295,31 @@ Valeurs imposées par la base que le serveur respecte notamment :
 - acteur de l'audit : `USER`, `SYSTEM`, `ADMIN` ou `FRAUD_ENGINE`. Une clé de service devient `SYSTEM` et un visiteur non connecté `USER`, avec le rôle d'origine dans `details.acteur` ;
 - appareil : l'identifiant envoyé par l'application va dans `device.device_fingerprint`, `device_id` étant l'uuid généré par la base.
 
-Améliorations à exécuter vous-même : [`database/migrations/002_ameliorations_base.sql`](database/migrations/002_ameliorations_base.sql). Ce script corrige le nom « Côte d Ivoire », supprime deux index en double, ajoute les index des lectures du serveur et date automatiquement les modifications (`updated_at`).
+Ce que la base porte et que le serveur exploite :
+
+- **Forfaits et abonnements** (`subscription_plan`, `subscription`) :
+  - le forfait choisi ouvre un abonnement : cycle, période, renouvellement automatique pour un forfait mensuel ;
+  - le client peut en changer ;
+  - `max_virtual_numbers` limite les numéros locaux (erreur 403 `LIMITE_FORFAIT`).
+- **Installations à l'étranger** (`residence_declaration`) : créées à l'inscription ou lors d'un changement de lieu de vie, puis suivies par le support (vérification d'identité sur place, transfert de la facturation et d'Orange Money).
+- **Stocks** (`did_pool`) :
+  - seuil d'alerte et quantité de commande propres à chaque stock ;
+  - stocks réservés à un autre service ignorés ;
+  - commande au fournisseur du stock ;
+  - stock plein marqué `EXHAUSTED`, puis `ACTIVE` à la livraison.
+- **Change** (`currency_exchange_corridor`, `currency_transaction`) : commission et plafonds propres à chaque corridor, transaction signalée (`aml_flagged`) quand l'anti-fraude lève une alerte.
+- **Voyages et numéros** :
+  - mode d'activation (`AUTO`, ou `PREDICTIVE` pour un voyage issu d'une prédiction acceptée, `was_predictive`) ;
+  - date de départ au retour ;
+  - date du dernier appel reçu (`last_used_at`) ;
+  - échéance des eSIM (`expires_at`) ;
+  - eSIM personnelle déclarée avec le voyage (`has_own_esim`, `own_esim_provider`) ;
+  - eSIM refusée dans un pays où `esim_enabled` est faux.
+- **Consentements et alertes** : date de retrait (`revoked_at`) et alertes traitées par le support (`resolved_at`).
+
+Améliorations de la base, déjà appliquées : [`database/migrations/002_ameliorations_base.sql`](database/migrations/002_ameliorations_base.sql). Ce script corrige le nom « Côte d Ivoire », supprime deux index en double, ajoute les index des lectures du serveur et date automatiquement les modifications (`updated_at`).
+
+Notifications et photos, déjà appliquées le 3 décembre 2026 : [`database/migrations/003_notifications_photos.sql`](database/migrations/003_notifications_photos.sql). Ce script crée la table `notification` (centre de notifications, RLS activée) et l'espace de stockage privé `avatars` (2 Mo, JPEG / PNG / WebP). Le serveur crée aussi cet espace au premier envoi s'il manque ; sans la table, les notifications push restent envoyées.
 
 Le schéma minimal attendu pour une base neuve reste décrit dans [`database/schema_attendu.sql`](database/schema_attendu.sql), **déduit du code**.
 
@@ -314,12 +357,13 @@ Le backend s'adapte au schéma réel : une colonne optionnelle absente est simpl
 
 | Sujet | État actuel | À prévoir |
 |---|---|---|
-| Envoi des SMS (codes OTP) | mécanisme complet ; **aucun fournisseur réel** (`OTP_PROVIDER=aucun` en production) | brancher l'API SMS (ex. Orange) dans `src/utils/otp.js` |
+| Envoi des SMS (codes OTP) | mécanisme complet ; service payant **simulé** en développement (`OTP_PROVIDER=simule`, code renvoyé à l'application) ; aucun fournisseur réel en production | brancher l'API SMS (ex. Orange) dans `src/utils/otp.js` |
+| Paiements Orange Money (forfaits, voyages, conversions, renouvellements) | **simulés** (`src/utils/orangeMoney.js` : références `OM-…-SIMULE-…`, aucun débit) | remplacer le fournisseur `simule` par les appels à l'API Orange Money (mêmes entrées et sorties) |
 | SM-DP+ (eSIM) et commandes aux partenaires MVNO | **simulés** (avertissement journalisé) | intégrations GSMA ES2+ et API partenaires (avec `creerAgentHttpsEpingle`) |
-| Notifications utilisateur (fraude, voyage) | journalisées | push / SMS |
+| Notifications push | service Expo (gratuit) ; exige une version de développement de l'application avec un projet EAS (`projectId`) : indisponibles dans Expo Go sur Android et sur le web | configurer EAS (`eas init`) ; le centre de notifications fonctionne partout |
+| Pièces d'identité par pays | `country.kyc_requirements` vide dans la base réelle : liste générique affichée | renseigner les pièces de chaque régulateur depuis l'espace support |
 | Pays de l'adresse IP | fourni par le client (`paysIP`) | GeoIP côté serveur |
 | Limiteurs, verrous, WAF, idempotence, révocations, codes OTP, suggestions refusées, exclusion par utilisateur | en mémoire (un processus) | magasin partagé (Redis) en multi-instances |
-| Conversion de devises | enregistrée en base, **aucun débit Orange Money** | API Orange Money (débit, solde) |
 | Opérations en plusieurs étapes | sans transaction SQL (états partiels possibles en cas de panne) | fonctions PostgreSQL appelées par RPC |
 | Suppression de compte | logique (`deleted_at`) ; numéro, PIN, nom et photo anonymisés (le numéro peut servir à une nouvelle inscription) | durée de conservation des autres données à valider par le DPO |
 | Consentement contractuel par défaut pour le nom (algo 18) | appliqué pendant 30 jours si aucun choix n'existe | à valider par le DPO |

@@ -5,6 +5,7 @@ const v = require('../utils/validation')
 const { requeteInvalide, introuvable } = require('../utils/http')
 const { donnees } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
+const { notifier } = require('../utils/notifications')
 const { determinerRole } = require('../algorithms/algo10_zeroTrustJWT')
 const {
   STATUTS_RESIDENCE,
@@ -112,6 +113,20 @@ const suivreDeclarationResidence = async (req, res) => {
   if (lignes.length === 0) throw introuvable('Déclaration de résidence introuvable')
 
   void auditerRequete(req, { userId, entite: 'RESIDENCE', action: `SUIVI_${declarationId}` })
+  const etapes = [
+    ...(kycLocal === 'VERIFIED' ? ['identité vérifiée sur place'] : []),
+    ...(kycLocal === 'REJECTED' ? ['vérification d’identité refusée : contactez le support'] : []),
+    ...(facturation ? ['facturation transférée'] : []),
+    ...(orangeMoney ? ['Orange Money transféré'] : [])
+  ]
+  if (etapes.length > 0) {
+    await notifier(userId, {
+      type: 'RESIDENCE',
+      titre: 'Votre installation avance',
+      message: `${etapes.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()),
+      donnees: { declarationId }
+    })
+  }
   return res.status(200).json({ message: 'Déclaration de résidence mise à jour', declaration: lignes[0] })
 }
 

@@ -9,12 +9,14 @@ const LIBELLES_REAPPRO: Record<string, string> = {
   REORDER_CONFIRMED: 'Livré'
 }
 
-// Occupation d'un pool de numéros (pourcentage 0–100), rouge à partir de 90 %.
-export function JaugeStock ({ pays, pourcentage, reapprovisionnement, detail }: {
+// Occupation d'un pool de numéros (pourcentage 0–100), rouge à partir de son
+// seuil d'alerte (did_pool.alert_threshold_pct, 90 % par défaut).
+export function JaugeStock ({ pays, pourcentage, reapprovisionnement, detail, seuil = 90 }: {
   pays: string
   pourcentage: number
   reapprovisionnement: string | null
   detail?: string
+  seuil?: number
 }) {
   const { couleurs } = useTheme()
   const valeur = Math.max(0, Math.min(100, pourcentage))
@@ -28,7 +30,7 @@ export function JaugeStock ({ pays, pourcentage, reapprovisionnement, detail }: 
           : null}
       </Rangee>
       <View accessibilityLabel={`Occupation ${formaterNombre(valeur, 1)} %`} style={{ height: 8, borderRadius: rayon.plein, backgroundColor: couleurs.fondNeutre, overflow: 'hidden' }}>
-        <View style={{ width: `${valeur}%`, height: '100%', backgroundColor: valeur >= 90 ? couleurs.danger : couleurs.primaire }} />
+        <View style={{ width: `${valeur}%`, height: '100%', backgroundColor: valeur >= seuil ? couleurs.danger : couleurs.primaire }} />
       </View>
       {detail ? <Texte petit secondaire>{detail}</Texte> : null}
     </View>

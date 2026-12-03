@@ -12,6 +12,8 @@ const {
 } = require('../controllers/usersController')
 const { lireMonAbonnement, modifierAbonnement } = require('../controllers/abonnementControllers')
 const { lireResidence, declarerChangementResidence, suivreDeclarationResidence } = require('../controllers/residenceControllers')
+const { listerNotifications, marquerNotificationsLues, enregistrerJetonPush } = require('../controllers/notificationsControllers')
+const { modifierPhoto, supprimerPhoto } = require('../controllers/photoControllers')
 const config = require('../config')
 const {
   authentifier,
@@ -55,5 +57,14 @@ router.put('/:userId/abonnement', exigerProprietaireParam('userId'), modifierAbo
 router.get('/:userId/residence', exigerProprietaireParam('userId'), lireResidence)
 router.post('/:userId/residence', exigerProprietaireParam('userId'), declarerChangementResidence)
 router.put('/:userId/residence/:declarationId', exigerRole(ROLES.ADMIN, ROLES.SERVICE), exigerProprietaireParam('userId'), suivreDeclarationResidence)
+
+// Photo de profil (users.avatar_url, espace de stockage « avatars »).
+router.put('/:userId/photo', exigerProprietaireParam('userId'), modifierPhoto)
+router.delete('/:userId/photo', exigerProprietaireParam('userId'), supprimerPhoto)
+
+// Centre de notifications et jeton push de l'appareil (device.push_token).
+router.get('/:userId/notifications', exigerProprietaireParam('userId'), listerNotifications)
+router.put('/:userId/notifications/lues', exigerProprietaireParam('userId'), marquerNotificationsLues)
+router.put('/:userId/push-token', exigerProprietaireParam('userId'), enregistrerJetonPush)
 
 module.exports = router

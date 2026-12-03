@@ -3,19 +3,22 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { messageErreur } from '../../api/client'
-import { useActualiserTout, useDeclarations, useNumeros, useSuggestion } from '../../api/requetes'
-import { api } from '../../api/services'
+import { useActualiserTout, useDeclarations, useNotifications, useNumeros, useSuggestion } from '../../api/requetes'
+import { api, urlMedia } from '../../api/services'
 import type { ResultatArrivee } from '../../api/types'
+import { CoffreHorsConnexion } from '../../composants/CoffreHorsConnexion'
 import { useSession } from '../../session/SessionContext'
 import { Avatar, Badge, Bouton, Carte, Chargement, ElementListe, EnTeteCarte, Ecran, Ligne, Message, Rangee, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { drapeau, formaterDate, formaterNombre, formaterTelephone, nomPays, statutNumero, statutVoyage } from '../../utils/format'
+import { libelleNonLues } from '../../utils/notifications'
 import { collecterSignaux, signauxDisponibles } from '../../utils/signaux'
 
 export default function Accueil () {
   const { utilisateur, mode, estAdmin } = useSession()
   const declarations = useDeclarations()
   const numeros = useNumeros()
+  const notifications = useNotifications()
   const actualiserTout = useActualiserTout()
   const [actualisation, setActualisation] = useState(false)
 
@@ -38,13 +41,15 @@ export default function Accueil () {
   return (
     <Ecran surActualiser={actualiser} actualisation={actualisation}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: espace.m }}>
-        <Avatar nom={utilisateur?.display_name || 'Smart Roam'} />
+        <Avatar nom={utilisateur?.display_name || 'Smart Roam'} uri={urlMedia(utilisateur?.avatar_url)} />
         <View style={{ flex: 1, gap: 2 }}>
           <Titre niveau={2}>{prenom ? `Bonjour ${prenom}` : 'Bonjour'}</Titre>
           <Texte secondaire>{drapeau(utilisateur?.country_of_residence)} Résident {nomPays(utilisateur?.country_of_residence)}</Texte>
         </View>
         {mode === 'demo' ? <Badge texte='DÉMO' ton='primaire' /> : null}
       </View>
+
+      <CarteNotifications nonLues={notifications.data?.nonLues ?? 0} derniere={notifications.data?.notifications.find((n) => !n.lue)?.titre ?? null} />
 
       {estAdmin
         ? (
@@ -74,6 +79,7 @@ export default function Accueil () {
                 ? 'Votre numéro local s\'activera automatiquement dès votre arrivée, grâce aux signaux du réseau.'
                 : 'Vous êtes sur place : votre numéro local reçoit vos appels.'}
             </Texte>
+            {utilisateur ? <CoffreHorsConnexion userId={utilisateur.user_id} voyage={voyageActif} /> : null}
             {numeroDuVoyage ? <Bouton titre='Gérer ce numéro' variante='secondaire' surAppui={() => router.push(`/numero/${numeroDuVoyage.number_id}`)} /> : null}
           </Carte>
           )
@@ -126,6 +132,20 @@ export default function Accueil () {
 
       {!estAdmin ? <DetectionArrivee demo={mode === 'demo'} surResultat={actualiserTout} /> : null}
     </Ecran>
+  )
+}
+
+// Notifications : nombre de non lues et dernier titre, accès au centre.
+function CarteNotifications ({ nonLues, derniere }: { nonLues: number; derniere: string | null }) {
+  return (
+    <Carte accent={nonLues > 0}>
+      <ElementListe
+        icone={nonLues > 0 ? 'notifications' : 'notifications-outline'}
+        titre={nonLues > 0 ? `${libelleNonLues(nonLues)} notification${nonLues > 1 ? 's' : ''} non lue${nonLues > 1 ? 's' : ''}` : 'Notifications'}
+        sousTitre={derniere || 'Arrivées, paiements, sécurité : tout est ici.'}
+        surAppui={() => router.push('/notifications')}
+      />
+    </Carte>
   )
 }
 

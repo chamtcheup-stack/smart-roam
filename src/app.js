@@ -32,8 +32,13 @@ const MONTAGES = Object.freeze([
   ['/api/currency', './routes/currency'],
   ['/api/declarations', './routes/declarations'],
   ['/api/pays', './routes/pays'],
-  ['/api/forfaits', './routes/forfaits']
+  ['/api/forfaits', './routes/forfaits'],
+  ['/api/support', './routes/support'],
+  ['/api/medias', './routes/medias']
 ])
+// Photo de profil envoyée en base64 (2 Mo au plus) : seule route au corps
+// plus large ; son contenu (base64) n'est pas soumis à la règle d'injection du WAF.
+const CHEMIN_PHOTO = /^\/api\/users\/[^/]+\/photo$/
 const ALIAS = Object.freeze([['/api/geolocation', './routes/geolocalisation']]) // alias documenté dans le contrôleur
 // Mode démo uniquement (DEMO_MODE=true) : simulateurs et données fictives.
 const MONTAGE_DEMO = Object.freeze(['/api/demo', './demo/routesDemo'])
@@ -72,6 +77,7 @@ const creerApp = () => {
   }
   app.use(cors(optionsCors))
   app.use(assainirReponses)
+  app.use(CHEMIN_PHOTO, express.json({ limit: '3mb' }))
   app.use(express.json({ limit: '100kb' }))
 
   // Express 5 : req.body vaut undefined quand aucun corps n'est envoyé.
@@ -81,7 +87,7 @@ const creerApp = () => {
   })
 
   // Pare-feu applicatif (algo 13) sur toutes les requêtes.
-  app.use(creerMiddlewareWAF({ cheminsSansAnalyseContenu: ['/api/security/waf/analyze'] }))
+  app.use(creerMiddlewareWAF({ cheminsSansAnalyseContenu: ['/api/security/waf/analyze', CHEMIN_PHOTO] }))
 
   // ── Supervision ──────────────────────────────────────────
   app.get('/', (req, res) => {

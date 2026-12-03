@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
-import type { Forfait } from '../../api/types'
-import { atoutsForfait, forfaitParDefaut, libelleStatutResidence, normaliserNom, prixForfait, STATUTS_RESIDENCE, verifierNom } from '../profil'
+import type { Abonnement, Forfait } from '../../api/types'
+import { atoutsForfait, echeanceAbonnement, forfaitParDefaut, libelleStatutResidence, normaliserNom, prixForfait, STATUTS_RESIDENCE, statutKYCLocal, verifierNom } from '../profil'
 
 const ESPACE_FINE = ' '
 const INSECABLE = ' '
@@ -47,6 +47,19 @@ describe('forfaits', () => {
   test('atouts : numéros locaux et eSIM', () => {
     expect(atoutsForfait(forfait({ numerosMax: 1 }))).toEqual(['1 numéro local'])
     expect(atoutsForfait(forfait({ numerosMax: 5, esimIncluse: true }))).toEqual(['Jusqu’à 5 numéros locaux', 'eSIM incluse'])
+  })
+
+  test('échéance : renouvelée ou finissante, aucune sans date', () => {
+    const abonnement = (champs: Partial<Abonnement>): Abonnement => ({ subscription_id: 's', plan_id: 'p', status: 'ACTIVE', ...champs })
+    expect(echeanceAbonnement(abonnement({ current_period_end: '2027-01-02T10:00:00Z', auto_renew: true }))).toMatch(/^Renouvelé le 2 janv\. 2027$/)
+    expect(echeanceAbonnement(abonnement({ current_period_end: '2027-01-02T10:00:00Z', auto_renew: false }))).toMatch(/^Prend fin le/)
+    expect(echeanceAbonnement(abonnement({ current_period_end: null }))).toBeNull()
+    expect(echeanceAbonnement(null)).toBeNull()
+  })
+
+  test('vérification d\'identité sur place : libellés et tons', () => {
+    expect(statutKYCLocal('VERIFIED')).toEqual({ texte: 'Identité vérifiée sur place', ton: 'succes' })
+    expect(statutKYCLocal('NOT_STARTED').ton).toBe('neutre')
   })
 
   test('par défaut : le forfait gratuit, sinon le premier ; aucun sans catalogue', () => {

@@ -5,7 +5,7 @@ const v = require('../utils/validation')
 const { requeteInvalide, introuvable } = require('../utils/http')
 const { donnees } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
-const { forfaitPublic, lireForfait, lireAbonnement, ouvrirAbonnement } = require('../utils/forfaits')
+const { forfaitPublic, lireForfait, lireAbonnement, souscrireForfait } = require('../utils/forfaits')
 const { chargerUtilisateurActif } = require('./usersController')
 
 // ════════════════════════════════════════════
@@ -25,8 +25,8 @@ const lireMonAbonnement = async (req, res) => {
 // ════════════════════════════════════════════
 // PUT /api/users/:userId/abonnement   { planId?, autoRenew? }
 // Changer de forfait (nouvel abonnement, nouvelle période) et/ou régler le
-// renouvellement automatique d'un forfait mensuel. Aucun paiement n'est
-// prélevé tant qu'Orange Money n'est pas branché.
+// renouvellement automatique d'un forfait mensuel. Forfait payant : mandat
+// Orange Money (simulé) et, pour un forfait mensuel, premier mois payé.
 // ════════════════════════════════════════════
 const modifierAbonnement = async (req, res) => {
   const { userId } = req.params
@@ -41,10 +41,11 @@ const modifierAbonnement = async (req, res) => {
   if (planId) {
     const forfait = await lireForfait(planId)
     if (!forfait) throw requeteInvalide('Forfait inconnu ou plus proposé', { champ: 'planId' })
+    // Paiement (et contrôle du compte Orange Money) avant de changer le forfait du compte.
+    const { abonnement, paiement } = await souscrireForfait(utilisateur, forfait, { autoRenew: autoRenew === undefined ? null : autoRenew })
     donnees(await supabase.from('users').update({ plan_id: forfait.plan_id }).eq('user_id', userId), 'changement de forfait')
-    const abonnement = await ouvrirAbonnement(userId, forfait, { autoRenew: autoRenew === undefined ? null : autoRenew })
     void auditerRequete(req, { userId, entite: 'SUBSCRIPTION', action: `FORFAIT_CHOISI_${forfait.plan_id}` })
-    return res.status(200).json({ message: `Forfait « ${forfait.name} » activé`, forfait: forfaitPublic(forfait), abonnement })
+    return res.status(200).json({ message: `Forfait « ${forfait.name} » activé`, forfait: forfaitPublic(forfait), abonnement, paiement })
   }
 
   const abonnementActuel = await lireAbonnement(userId)

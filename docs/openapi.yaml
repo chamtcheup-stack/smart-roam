@@ -32,6 +32,10 @@ tags:
   - name: Miroir
   - name: Prédiction
   - name: Stock
+  - name: Notifications
+    description: Centre de notifications de l'application et notifications push (service Expo).
+  - name: Support
+    description: Outils réservés au support (ADMIN / SERVICE).
   - name: Démo
     description: Présentes uniquement en mode démo (DEMO_MODE=true, données fictives, refusé en production).
 
@@ -95,6 +99,9 @@ paths:
       description: |
         Verrou progressif par compte (5 échecs → 15 min, puis 1 h, 4 h, 24 h),
         partagé avec la vérification du PIN. Seuls les échecs sont comptés par IP.
+        Double authentification activée : sans `codeMfa`, réponse 401 de code
+        `MFA_REQUIS` (l'application demande alors le code) ; un code erroné
+        (`MFA_INVALIDE`) compte comme un échec.
       security: []
       requestBody:
         required: true
@@ -106,6 +113,7 @@ paths:
               properties:
                 phoneNumber: { type: string, example: '+237699123456' }
                 pin: { type: string, pattern: '^\d{4}$' }
+                codeMfa: { type: string, example: '492039', description: Code à 6 chiffres de l'application d'authentification (double authentification activée) }
                 deviceId: { type: string, maxLength: 128, description: Identifiant stable de l'appareil (anti-fraude), enregistré dans device.device_fingerprint }
                 platform: { type: string, enum: [ios, android, web], description: Système de l'appareil (casse indifférente) ; ios et android sont enregistrés avec l'appareil }
       responses:
@@ -125,7 +133,8 @@ paths:
         Motif INSCRIPTION (numéro non encore enregistré, sinon 409) ou PIN_OUBLIE
         (réponse identique que le numéro existe ou non). Un code par minute et
         5 par heure pour un même numéro ; 5 essais par code. En mode démo, le code
-        est renvoyé dans le champ codeDemo.
+        est renvoyé dans le champ codeDemo ; avec l'envoi de SMS simulé
+        (OTP_PROVIDER=simule, défaut hors production : service payant), dans codeSimule.
       security: []
       requestBody:
         required: true
@@ -297,16 +306,17 @@ paths:
         '404': { $ref: '#/components/responses/Introuvable' }
     put:
       tags: [Utilisateurs]
-      summary: Modifier le nom affiché (profils miroir resynchronisés)
+      summary: Modifier le nom affiché (profils miroir resynchronisés) et/ou le numéro Orange Money
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [displayName]
+              description: Au moins un des deux champs.
               properties:
                 displayName: { type: string, minLength: 2, maxLength: 60, example: Awa Ngono }
+                orangeMoneyAccountId: { type: string, example: '+237699123456', description: Compte Orange Money qui règle les forfaits et les conversions }
       responses:
         '200':
           description: Profil mis à jour
@@ -389,8 +399,10 @@ paths:
       summary: Changer de forfait et/ou régler le renouvellement automatique
       description: |
         Un nouveau forfait ouvre une nouvelle période d'abonnement. Le renouvellement
-        automatique ne concerne que les forfaits mensuels. Aucun paiement n'est
-        prélevé tant qu'Orange Money n'est pas branché.
+        automatique ne concerne que les forfaits mensuels. Forfait payant : compte
+        Orange Money exigé (400 `ORANGE_MONEY_REQUIS` sinon), mandat de prélèvement
+        créé et premier mois payé pour un forfait mensuel (Orange Money SIMULÉ :
+        références `OM-…-SIMULE-…`, aucun débit réel).
       requestBody:
         required: true
         content:
@@ -478,6 +490,115 @@ paths:
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '403': { $ref: '#/components/responses/Interdit' }
         '404': { $ref: '#/components/responses/Introuvable' }
+  /api/users/{userId}/photo:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    put:
+      tags: [Utilisateurs]
+      summary: Changer la photo de profil
+      description: |
+        Image JPEG, PNG ou WebP (vérifiée sur son contenu), 2 Mo au plus, en
+        base64 (ou URL data:image/…;base64,…). Stockée dans l'espace privé
+        « avatars » sous un nom aléatoire, servie par GET /api/medias/avatars/….
+        Les profils miroir publiés sont resynchronisés (consentement AVATAR).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, description: Image encodée en base64 }
+      responses:
+        '200':
+          description: Photo enregistrée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponsePhoto' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '413': { description: Corps de requête trop volumineux }
+    delete:
+      tags: [Utilisateurs]
+      summary: Retirer la photo de profil
+      responses:
+        '200':
+          description: Photo retirée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponsePhoto' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /api/users/{userId}/notifications:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    get:
+      tags: [Notifications]
+      summary: Centre de notifications (les plus récentes d'abord)
+      parameters:
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Decalage'
+        - { name: nonLues, in: query, required: false, schema: { type: boolean }, description: Seulement les notifications non lues }
+      responses:
+        '200':
+          description: 'Notifications, total et nombre de non lues (liste vide si la table notification est absente)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageNotifications' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /api/users/{userId}/notifications/lues:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    put:
+      tags: [Notifications]
+      summary: Marquer des notifications comme lues (toutes sans ids)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, items: { type: string } }
+      responses:
+        '200':
+          description: Notifications marquées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseNotificationsLues' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '503': { $ref: '#/components/responses/Indisponible' }
+  /api/users/{userId}/push-token:
+    parameters:
+      - $ref: '#/components/parameters/UserIdChemin'
+    put:
+      tags: [Notifications]
+      summary: Jeton push Expo de l'appareil (null pour ne plus recevoir de push)
+      description: |
+        Enregistré dans device.push_token pour l'appareil identifié par deviceId
+        (celui envoyé à la connexion). Un jeton n'appartient qu'à un compte.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pushToken]
+              properties:
+                pushToken: { type: [string, 'null'], example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' }
+                deviceId: { type: string, maxLength: 128 }
+      responses:
+        '200':
+          description: Jeton enregistré ou retiré
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseJetonPush' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
 
   /api/security/pin/create:
     post:
@@ -624,6 +745,80 @@ paths:
               schema: { $ref: '#/components/schemas/ReponseReactivation' }
         '404': { $ref: '#/components/responses/Introuvable' }
         '409': { $ref: '#/components/responses/Conflit' }
+  /api/security/mfa/preparer:
+    post:
+      tags: [Sécurité]
+      summary: 'Double authentification, étape 1 : secret à ajouter à l''application d''authentification'
+      description: |
+        Secret TOTP (RFC 6238 : 6 chiffres, 30 s) valable 10 minutes, et lien
+        otpauth:// à ouvrir dans Google Authenticator, Microsoft Authenticator…
+      responses:
+        '200':
+          description: Secret provisoire
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreparationMFA' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+  /api/security/mfa/activer:
+    post:
+      tags: [Sécurité]
+      summary: 'Double authentification, étape 2 : premier code affiché par l''application'
+      description: Le secret est alors chiffré (AES-256-GCM) dans users.mfa_secret ; il ne sort plus jamais du serveur.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, example: '492039' }
+      responses:
+        '200':
+          description: Double authentification activée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatMFA' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /api/security/mfa/desactiver:
+    post:
+      tags: [Sécurité]
+      summary: Désactiver la double authentification (PIN confirmé)
+      security:
+        - jetonSensible: []
+      responses:
+        '200':
+          description: Double authentification désactivée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatMFA' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /api/security/mfa/reinitialiser:
+    post:
+      tags: [Support]
+      summary: Retirer la double authentification d'un client (téléphone perdu, identité vérifiée)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string }
+      responses:
+        '200':
+          description: Double authentification retirée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatMFA' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
 
   /api/declarations/new:
     post:
@@ -692,6 +887,35 @@ paths:
               schema: { $ref: '#/components/schemas/ReponseAnnulation' }
         '400': { $ref: '#/components/responses/RequeteInvalide' }
         '404': { $ref: '#/components/responses/Introuvable' }
+  /api/declarations/{declarationId}/coffre:
+    post:
+      tags: [Déclarations]
+      summary: Préparer le coffre hors connexion du voyage
+      description: |
+        Numéro local, eSIM et nom affiché, pour fonctionner sans réseau à
+        l'arrivée. Copie chiffrée en base (local_vault, remplacée à chaque
+        préparation, version + 1, supprimée à l'échéance) ; le contenu est renvoyé
+        en clair à l'application, qui le garde dans le stockage sécurisé du
+        téléphone. Le voyage est marqué vault_prepared, le numéro is_offline_mode.
+      parameters:
+        - { name: declarationId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deviceId: { type: string, maxLength: 128, description: Appareil auquel lier le coffre (par défaut celui de la connexion) }
+      responses:
+        '201':
+          description: Coffre prêt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseCoffre' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
 
   /api/geolocalisation/arrivee:
     post:
@@ -1059,10 +1283,69 @@ paths:
       security: []
       responses:
         '200':
-          description: 'Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible }'
+          description: 'Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible, regulateur, piecesKyc… }'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ListePays' }
+  /api/pays/{code}/kyc:
+    put:
+      tags: [Support]
+      summary: Pièces d'identité exigées par le régulateur du pays (country.kyc_requirements)
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string, example: FR } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents: { type: array, minItems: 1, maxItems: 10, items: { type: string, minLength: 3, maxLength: 160 } }
+                remarques: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Pièces mises à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, pays]
+                properties:
+                  message: { type: string }
+                  pays: { $ref: '#/components/schemas/Pays' }
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '403': { $ref: '#/components/responses/Interdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+  /api/support/tableau-de-bord:
+    get:
+      tags: [Support]
+      summary: Tableau de bord du support (à traiter, activité)
+      description: Chaque indicateur vaut null si sa table est illisible.
+      responses:
+        '200':
+          description: Indicateurs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TableauDeBord' }
+        '403': { $ref: '#/components/responses/Interdit' }
+  /api/medias/avatars/{userId}/{fichier}:
+    get:
+      tags: [Utilisateurs]
+      summary: Photo de profil (publique, nom de fichier aléatoire)
+      security: []
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string } }
+        - { name: fichier, in: path, required: true, schema: { type: string, example: 3f9c0d2e8a7b4c6d1e2f3a4b5c6d7e8f.jpg } }
+      responses:
+        '200':
+          description: Image
+          content:
+            image/jpeg: {}
+            image/png: {}
+            image/webp: {}
+        '400': { $ref: '#/components/responses/RequeteInvalide' }
+        '404': { $ref: '#/components/responses/Introuvable' }
 
   /api/forfaits:
     get:
@@ -1450,6 +1733,7 @@ components:
         global_identity_status: { type: [string, 'null'] }
         user_origin_type: { type: [string, 'null'] }
         created_at: { type: [string, 'null'] }
+        mfa_active: { type: boolean, description: Double authentification activée (le secret n'est jamais exposé) }
         role: { $ref: '#/components/schemas/Role' }
     ReponseConnexion:
       type: object
@@ -1472,6 +1756,7 @@ components:
         expireDansSecondes: { type: integer }
         renvoiPossibleDansSecondes: { type: integer }
         codeDemo: { type: string, description: Mode démo uniquement (aucun SMS envoyé) }
+        codeSimule: { type: string, description: 'Envoi de SMS simulé (OTP_PROVIDER=simule, service payant) : aucun SMS envoyé, l''application affiche le code' }
         codeDansJournalServeur:
           type: boolean
           description: Développement (OTP_PROVIDER=console) ; aucun SMS envoyé, le code est écrit dans le journal du serveur.
@@ -1520,7 +1805,7 @@ components:
         etaitVerrouille: { type: boolean }
     Pays:
       type: object
-      required: [code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible]
+      required: [code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible, regulateur, piecesKyc, piecesKycParDefaut, remarquesKyc]
       properties:
         code: { type: string, example: FR }
         nom: { type: string, example: France }
@@ -1528,6 +1813,23 @@ components:
         zoneRoaming: { type: [string, 'null'], example: EU_FREE }
         devise: { type: [string, 'null'], example: EUR, description: Monnaie locale (ISO 4217) }
         esimDisponible: { type: boolean, description: Une eSIM locale peut être fournie dans ce pays }
+        regulateur: { type: [string, 'null'], example: ARCEP }
+        piecesKyc:
+          type: array
+          items: { type: string }
+          description: Pièces d'identité demandées dans ce pays (country.kyc_requirements.documents)
+        piecesKycParDefaut: { type: boolean, description: 'true : liste générique, le pays n''a pas encore renseigné ses pièces' }
+        remarquesKyc: { type: [string, 'null'] }
+    Paiement:
+      type: object
+      description: Paiement Orange Money (SIMULÉ, aucun débit réel).
+      required: [reference]
+      properties:
+        reference: { type: string, example: OM-PAIEMENT-SIMULE-3F9C0D2E8A7B }
+        statut: { type: string, example: REUSSI }
+        montant: { type: number }
+        devise: { type: string, example: XAF }
+        simulation: { type: boolean }
     Abonnement:
       type: object
       required: [subscription_id, plan_id, status]
@@ -1540,7 +1842,7 @@ components:
         current_period_start: { type: [string, 'null'] }
         current_period_end: { type: [string, 'null'], description: Échéance de la période (forfait mensuel) }
         auto_renew: { type: [boolean, 'null'] }
-        orange_money_mandate_id: { type: [string, 'null'], description: Mandat de prélèvement Orange Money (à brancher) }
+        orange_money_mandate_id: { type: [string, 'null'], description: 'Mandat de prélèvement Orange Money d''un forfait payant (simulé : OM-MANDAT-SIMULE-…)' }
         created_at: { type: [string, 'null'] }
         cancelled_at: { type: [string, 'null'] }
     ReponseAbonnement:
@@ -1555,6 +1857,11 @@ components:
         abonnement:
           oneOf:
             - $ref: '#/components/schemas/Abonnement'
+            - type: 'null'
+        paiement:
+          description: Premier mois payé (forfait mensuel), null si rien n'est dû
+          oneOf:
+            - $ref: '#/components/schemas/Paiement'
             - type: 'null'
     DeclarationResidence:
       type: object
@@ -1709,6 +2016,166 @@ components:
         declaration: { $ref: '#/components/schemas/Declaration' }
         numeroVirtuel: { $ref: '#/components/schemas/NumeroVirtuel' }
         pays: { type: string, description: Nom du pays (nouvelle déclaration) }
+        paiement:
+          description: Forfait « par voyage » prélevé par Orange Money (simulé) ; null sinon
+          oneOf:
+            - $ref: '#/components/schemas/Paiement'
+            - type: 'null'
+    ReponseCoffre:
+      type: object
+      required: [message, coffre, contenu]
+      properties:
+        message: { type: string }
+        coffre:
+          type: object
+          required: [vaultId, version, expireLe, appareilLie]
+          properties:
+            vaultId: { type: string }
+            version: { type: integer }
+            expireLe: { type: string }
+            appareilLie: { type: boolean, description: Coffre lié à un appareil enregistré (device) }
+        contenu:
+          type: object
+          required: [declarationId, pays, numero, esim, nomAffiche, prepareLe, expireLe]
+          properties:
+            declarationId: { type: string }
+            pays: { type: string }
+            numero:
+              type: [object, 'null']
+              properties:
+                numberId: { type: string }
+                didNumber: { type: string }
+                statut: { $ref: '#/components/schemas/StatutNumero' }
+            esim:
+              type: [object, 'null']
+              properties:
+                personnelle: { type: boolean }
+                fournisseur: { type: [string, 'null'] }
+                iccid: { type: string }
+                forfait: { type: [string, 'null'] }
+                quotaMo: { type: [integer, 'null'] }
+            nomAffiche: { type: [string, 'null'] }
+            prepareLe: { type: string }
+            expireLe: { type: string }
+    ReponsePhoto:
+      type: object
+      required: [message, avatarUrl, user]
+      properties:
+        message: { type: string }
+        avatarUrl: { type: [string, 'null'], example: /api/medias/avatars/0b6f…/3f9c0d2e8a7b4c6d1e2f3a4b5c6d7e8f.jpg }
+        user: { $ref: '#/components/schemas/Utilisateur' }
+    Notification:
+      type: object
+      required: [id, type, titre, message, lue, creeLe]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [ARRIVAL, RETURN, FRAUD, NUMBER_SUSPENDED, NUMBER_RESTORED, PLAN, PLAN_RENEWAL, PAYMENT, RESIDENCE, KYC, SECURITY] }
+        titre: { type: string }
+        message: { type: string }
+        donnees: { type: [object, 'null'] }
+        lue: { type: boolean }
+        lueLe: { type: [string, 'null'] }
+        envoyeeEnPush: { type: boolean }
+        creeLe: { type: string }
+    PageNotifications:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          required: [notifications, nonLues]
+          properties:
+            notifications: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+            nonLues: { type: integer }
+    ReponseNotificationsLues:
+      type: object
+      required: [message, marquees, nonLues]
+      properties:
+        message: { type: string }
+        marquees: { type: integer }
+        nonLues: { type: integer }
+    ReponseJetonPush:
+      type: object
+      required: [message, pushActif]
+      properties:
+        message: { type: string }
+        pushActif: { type: boolean }
+    PreparationMFA:
+      type: object
+      required: [message, secret, lien, expireDansSecondes]
+      properties:
+        message: { type: string }
+        secret: { type: string, description: Secret base32 (saisie manuelle dans l'application d'authentification) }
+        lien: { type: string, example: 'otpauth://totp/Smart%20Roam%3A%2B237699123456?secret=…&issuer=Smart%20Roam' }
+        expireDansSecondes: { type: integer }
+    EtatMFA:
+      type: object
+      required: [message, mfaActive]
+      properties:
+        message: { type: string }
+        mfaActive: { type: boolean }
+    StockCritique:
+      type: object
+      required: [poolId, pays, attribues, total, seuilPct, occupationPct, reassort]
+      properties:
+        poolId: { type: string }
+        pays: { type: [string, 'null'] }
+        attribues: { type: integer }
+        total: { type: integer }
+        seuilPct: { type: number }
+        occupationPct: { type: number }
+        reassort: { type: string }
+    Compteur: { type: [integer, 'null'] }
+    TableauDeBord:
+      type: object
+      required: [genereLe, aTraiter, clients, forfaits, voyages, numeros, predictions, conversions30Jours]
+      properties:
+        genereLe: { type: string }
+        aTraiter:
+          type: object
+          properties:
+            identitesAVerifier: { $ref: '#/components/schemas/Compteur' }
+            alertesFraudeOuvertes: { $ref: '#/components/schemas/Compteur' }
+            numerosSuspendus: { $ref: '#/components/schemas/Compteur' }
+            installationsASuivre: { $ref: '#/components/schemas/Compteur' }
+            stocksCritiques:
+              type: [array, 'null']
+              items: { $ref: '#/components/schemas/StockCritique' }
+        clients:
+          type: object
+          properties:
+            total: { $ref: '#/components/schemas/Compteur' }
+            kycVerifies: { $ref: '#/components/schemas/Compteur' }
+            kycEnAttente: { $ref: '#/components/schemas/Compteur' }
+            kycRefuses: { $ref: '#/components/schemas/Compteur' }
+            tauxVerification: { type: [number, 'null'] }
+        forfaits:
+          type: object
+          properties:
+            abonnementsActifs: { $ref: '#/components/schemas/Compteur' }
+            mensuels: { $ref: '#/components/schemas/Compteur' }
+            parVoyage: { $ref: '#/components/schemas/Compteur' }
+        voyages:
+          type: object
+          properties:
+            aVenir: { $ref: '#/components/schemas/Compteur' }
+            enCours: { $ref: '#/components/schemas/Compteur' }
+        numeros:
+          type: object
+          properties:
+            actifs: { $ref: '#/components/schemas/Compteur' }
+            enAttenteArrivee: { $ref: '#/components/schemas/Compteur' }
+            suspendus: { $ref: '#/components/schemas/Compteur' }
+            enParking: { $ref: '#/components/schemas/Compteur' }
+        predictions:
+          type: object
+          properties:
+            total: { $ref: '#/components/schemas/Compteur' }
+            confirmees: { $ref: '#/components/schemas/Compteur' }
+            tauxReussite: { type: [number, 'null'] }
+        conversions30Jours:
+          type: object
+          properties:
+            total: { $ref: '#/components/schemas/Compteur' }
+            signalees: { $ref: '#/components/schemas/Compteur' }
     ReponseAnnulation:
       type: object
       required: [message, declaration]
@@ -1852,6 +2319,7 @@ components:
         rate_timestamp: { type: [string, 'null'] }
         status: { type: string }
         aml_flagged: { type: [boolean, 'null'], description: Signalée par le contrôle anti-fraude (lutte contre le blanchiment) }
+        orange_money_ref: { type: [string, 'null'], description: 'Référence du règlement Orange Money (simulé : OM-PAIEMENT-SIMULE-…)' }
         created_at: { type: string }
     PageTransactions:
       allOf:

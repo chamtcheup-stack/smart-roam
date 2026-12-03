@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons'
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import {
   ActivityIndicator,
+  Platform,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -357,10 +359,25 @@ export function ElementListe ({ titre, sousTitre, droite, surAppui, icone }: {
 }
 
 // ── Divers ─────────────────────────────────────────────────
-// Initiales en noir sur cercle orange, pour tous les comptes (palette de l'application).
-export function Avatar ({ nom, tailleCercle = 56 }: { nom: string; tailleCercle?: number }) {
+// Photo de profil (adresse complète) ; à défaut, ou si elle ne se charge pas,
+// initiales en noir sur cercle orange (palette de l'application). Les images
+// SVG (avatars fictifs de la démo) ne sont affichées que sur le web : React
+// Native ne les lit pas sur téléphone.
+export function Avatar ({ nom, tailleCercle = 56, uri }: { nom: string; tailleCercle?: number; uri?: string | null }) {
   const { couleurs } = useTheme()
+  const [illisible, setIllisible] = useState<string | null>(null)
   const initiales = nom.split(/\s+/).filter((mot) => /^\p{L}/u.test(mot)).slice(0, 2).map((mot) => mot[0].toUpperCase()).join('') || '?'
+  const lisible = Boolean(uri) && (Platform.OS === 'web' || !/\.svg($|\?)/i.test(uri || ''))
+  if (uri && lisible && illisible !== uri) {
+    return (
+      <Image
+        accessibilityLabel={`Photo de profil : ${nom}`}
+        source={{ uri }}
+        onError={() => setIllisible(uri)}
+        style={{ width: tailleCercle, height: tailleCercle, borderRadius: tailleCercle / 2, backgroundColor: couleurs.surface }}
+      />
+    )
+  }
   return (
     <View
       accessibilityLabel={`Photo de profil : ${nom}`}

@@ -27,6 +27,7 @@ const SCHEMA_ATTENDU = Object.freeze([
       user_origin_type: 'origine du compte (ORANGE_NATIVE) non enregistrée',
       display_name: 'nom saisi à l\'inscription non enregistré ; profil miroir : toujours « Utilisateur Orange »',
       avatar_url: 'profil miroir : aucune photo affichée',
+      mfa_secret: 'double authentification indisponible',
       home_orange_affiliate: 'profil miroir : filiale d\'origine absente',
       role: 'administrateurs déclarés uniquement par ADMIN_USER_IDS'
     }
@@ -118,7 +119,8 @@ const SCHEMA_ATTENDU = Object.freeze([
       source_amount: true, gross_amount: true, commission_amount: true, net_amount: true,
       exchange_rate: true, rate_source: true, status: true, created_at: true,
       rate_timestamp: 'horodatage du taux appliqué non conservé',
-      aml_flagged: 'transactions signalées par l\'anti-fraude non repérées'
+      aml_flagged: 'transactions signalées par l\'anti-fraude non repérées',
+      orange_money_ref: 'référence du règlement Orange Money non conservée'
     }
   },
   {
@@ -164,7 +166,8 @@ const SCHEMA_ATTENDU = Object.freeze([
     optionnelle: 'règle anti-fraude « appareil inconnu » désactivée',
     colonnes: {
       device_id: true, user_id: true, device_fingerprint: true, last_seen_at: true,
-      platform: 'système des appareils (iOS, Android) non enregistré'
+      platform: 'système des appareils (iOS, Android) non enregistré',
+      push_token: 'notifications push désactivées'
     }
   },
   {
@@ -192,7 +195,25 @@ const SCHEMA_ATTENDU = Object.freeze([
     optionnelle: 'forfait noté sur le compte, sans abonnement (période, renouvellement)',
     colonnes: {
       subscription_id: true, user_id: true, plan_id: true, status: true, billing_cycle: true,
-      current_period_start: true, current_period_end: true, auto_renew: true, cancelled_at: true
+      current_period_start: true, current_period_end: true, auto_renew: true, cancelled_at: true,
+      orange_money_mandate_id: 'mandat de prélèvement Orange Money non conservé'
+    }
+  },
+  {
+    table: 'notification',
+    optionnelle: 'centre de notifications vide (migration 003) ; les push restent envoyés',
+    colonnes: {
+      notification_id: true, user_id: true, type: true, title: true, body: true,
+      data: true, read_at: true, pushed_at: true, created_at: true
+    }
+  },
+  {
+    table: 'local_vault',
+    optionnelle: 'coffre hors connexion indisponible',
+    colonnes: {
+      vault_id: true, user_id: true, device_id: true, country_iso: true,
+      virtual_number_encrypted: true, esim_profile_encrypted: true, display_name_encrypted: true,
+      prepared_at: true, expires_at: true, sync_version: true
     }
   },
   {

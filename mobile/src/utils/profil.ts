@@ -1,6 +1,7 @@
 import type { StatutResidence } from '../api/services'
-import type { Forfait } from '../api/types'
-import { formaterMontant } from './format'
+import type { Abonnement, Forfait } from '../api/types'
+import type { Ton } from '../ui/theme'
+import { formaterDate, formaterMontant } from './format'
 
 // Nom affiché, mêmes règles que le serveur (usersController) : 2 à 60
 // caractères, lettres de tout alphabet, espaces, apostrophes, points et
@@ -47,3 +48,26 @@ export const atoutsForfait = ({ numerosMax, esimIncluse }: Pick<Forfait, 'numero
 // Forfait proposé par défaut : le gratuit, sinon le moins cher (liste triée par le serveur).
 export const forfaitParDefaut = (forfaits: Forfait[]): Forfait | null =>
   forfaits.find((forfait) => forfait.facturation === 'FREE') ?? forfaits[0] ?? null
+
+// Échéance d'un abonnement : période en cours et renouvellement.
+export const echeanceAbonnement = (abonnement: Abonnement | null | undefined): string | null => {
+  if (!abonnement || !abonnement.current_period_end) return null
+  const date = formaterDate(abonnement.current_period_end)
+  return abonnement.auto_renew ? `Renouvelé le ${date}` : `Prend fin le ${date}`
+}
+
+// ── Installations à l'étranger (residence_declaration) ─────
+export const TYPES_RESIDENCE: Record<string, string> = {
+  TEMPORARY: 'Séjour temporaire',
+  LONG_TERM: 'Long séjour',
+  PERMANENT: 'Installation durable',
+  STUDENT: 'Études'
+}
+
+type Libelle = { texte: string; ton: Ton }
+export const statutKYCLocal = (statut: string): Libelle => ({
+  NOT_STARTED: { texte: 'Vérification locale à faire', ton: 'neutre' },
+  IN_PROGRESS: { texte: 'Vérification locale en cours', ton: 'info' },
+  VERIFIED: { texte: 'Identité vérifiée sur place', ton: 'succes' },
+  REJECTED: { texte: 'Vérification locale refusée', ton: 'danger' }
+} as Record<string, Libelle>)[statut] || { texte: statut, ton: 'neutre' }

@@ -6,6 +6,7 @@ const {
   getDeclarations,
   annulerDeclaration
 } = require('../controllers/declarationsControllers')
+const { preparerCoffre } = require('../controllers/coffreControllers')
 const {
   authentifier,
   exigerProprietaireParam,
@@ -28,5 +29,7 @@ router.use(authentifier)
 router.post('/new', exigerProprietaireCorps('userId'), idempotence(), declarerDestination)
 router.get('/:userId', exigerProprietaireParam('userId'), getDeclarations)
 router.put('/:declarationId/cancel', declarationAppartientAuCompte, annulerDeclaration)
+// Coffre hors connexion du voyage (local_vault).
+router.post('/:declarationId/coffre', declarationAppartientAuCompte, preparerCoffre)
 
 module.exports = router

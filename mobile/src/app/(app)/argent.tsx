@@ -5,7 +5,9 @@ import { ErreurApi, messageErreur } from '../../api/client'
 import { useActualiserTout, useHistoriqueChange } from '../../api/requetes'
 import { api, type DemandeConversion } from '../../api/services'
 import type { Devis } from '../../api/types'
+import { CompteOrangeMoney } from '../../composants/CompteOrangeMoney'
 import { ConfirmationPIN, jetonSensibleValide, oublierJetonSensible } from '../../composants/ConfirmationPIN'
+import { useSession } from '../../session/SessionContext'
 import { Bouton, Carte, Champ, Chargement, EnTeteCarte, Ecran, EtatVide, Ligne, Message, Puces, Separateur, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
 import { cleIdempotence, formaterDateHeure, formaterMontant, formaterNombre } from '../../utils/format'
@@ -13,6 +15,7 @@ import { cleIdempotence, formaterDateHeure, formaterMontant, formaterNombre } fr
 const lireMontant = (saisie: string): number => Number(saisie.replace(/\s/g, '').replace(',', '.'))
 
 export default function Argent () {
+  const { utilisateur } = useSession()
   const corridors = useQuery({ queryKey: ['corridors'], queryFn: api.corridors, staleTime: 5 * 60_000 })
   const historique = useHistoriqueChange()
   const actualiserTout = useActualiserTout()
@@ -39,7 +42,8 @@ export default function Argent () {
   const confirmation = useMutation({
     mutationFn: (jeton: string) => api.confirmerConversion(demande, jeton, cle),
     onSuccess: (resultat) => {
-      setSucces(`Conversion confirmée : vous recevez ${formaterMontant(resultat.transaction.net_amount, resultat.transaction.target_currency)}.`)
+      const reference = resultat.transaction.orange_money_ref
+      setSucces(`Conversion confirmée : vous recevez ${formaterMontant(resultat.transaction.net_amount, resultat.transaction.target_currency)}.${reference ? ` Réglée par Orange Money (simulé, référence ${reference}).` : ''}`)
       setDevis(null)
       void actualiserTout()
     },
@@ -65,7 +69,8 @@ export default function Argent () {
   return (
     <Ecran>
       <Titre>Change de devises</Titre>
-      <Texte secondaire>Taux officiels (1 € = 655,957 FCFA), commission de 1,5 %. Chaque conversion est confirmée par votre PIN.</Texte>
+      <Texte secondaire>Taux officiels (1 € = 655,957 FCFA), commission de 1,5 %. Chaque conversion est confirmée par votre PIN et réglée par Orange Money (paiements simulés : aucun débit réel).</Texte>
+      {!utilisateur?.orange_money_account_id ? <CompteOrangeMoney /> : null}
 
       <Carte>
         {corridors.isPending ? <Chargement /> : <Puces libelle='Conversion' valeur={corridor} surChoix={(valeur) => { setCorridor(valeur); setDevis(null) }} options={options} />}
@@ -104,7 +109,7 @@ export default function Argent () {
         {(historique.data || []).map((transaction) => (
           <View key={transaction.transaction_id} style={{ gap: 2, paddingVertical: espace.xs }}>
             <Texte gras>{formaterMontant(transaction.source_amount, transaction.source_currency)} → {formaterMontant(transaction.net_amount, transaction.target_currency)}</Texte>
-            <Texte petit secondaire>{formaterDateHeure(transaction.created_at)}</Texte>
+            <Texte petit secondaire>{formaterDateHeure(transaction.created_at)}{transaction.orange_money_ref ? ` · Orange Money ${transaction.orange_money_ref}` : ''}</Texte>
           </View>
         ))}
       </Carte>

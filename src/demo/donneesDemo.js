@@ -336,10 +336,17 @@ const construireDonneesDemo = async ({ maintenant = new Date() } = {}) => {
     subscription_plan: FORFAITS_DEMO.map((forfait) => ({ ...forfait })),
     // Abonnements en cours : Awa paie au voyage, Moussa au mois (renouvelé automatiquement).
     subscription: [
-      { user_id: ID.awa, plan_id: ID.forfaitEssentiel, status: 'ACTIVE', billing_cycle: 'PER_TRIP', current_period_start: date(-800), current_period_end: null, auto_renew: false, created_at: date(-800) },
-      { user_id: ID.moussa, plan_id: ID.forfaitBusiness, status: 'ACTIVE', billing_cycle: 'MONTHLY', current_period_start: date(-10), current_period_end: date(20), auto_renew: true, created_at: date(-400) }
+      { user_id: ID.awa, plan_id: ID.forfaitEssentiel, status: 'ACTIVE', billing_cycle: 'PER_TRIP', current_period_start: date(-800), current_period_end: null, auto_renew: false, orange_money_mandate_id: 'OM-MANDAT-SIMULE-DEMO0000AWA1', created_at: date(-800) },
+      { user_id: ID.moussa, plan_id: ID.forfaitBusiness, status: 'ACTIVE', billing_cycle: 'MONTHLY', current_period_start: date(-10), current_period_end: date(20), auto_renew: true, orange_money_mandate_id: 'OM-MANDAT-SIMULE-DEMO0000MOU1', created_at: date(-400) }
     ],
     residence_declaration: [],
+    // Centre de notifications : quelques messages déjà reçus.
+    notification: [
+      { user_id: ID.awa, type: 'KYC', title: 'Identité vérifiée', body: 'Vos pièces sont validées : toutes les fonctions sont disponibles.', data: { kycStatus: 'VERIFIED' }, read_at: date(-399), created_at: date(-400) },
+      { user_id: ID.awa, type: 'RETURN', title: 'Bon retour', body: 'Votre voyage est terminé : votre numéro local est mis en veille et reste à vous pour le prochain séjour.', data: null, read_at: null, created_at: date(-30) },
+      { user_id: ID.moussa, type: 'PLAN_RENEWAL', title: 'Forfait « Pack Mobilité Business » renouvelé', body: 'Paiement Orange Money (simulé) pour un nouveau mois.', data: { reference: 'OM-PAIEMENT-SIMULE-DEMO00000001' }, read_at: null, created_at: date(-10) }
+    ],
+    local_vault: [],
     session: [],
     audit_log: []
   }

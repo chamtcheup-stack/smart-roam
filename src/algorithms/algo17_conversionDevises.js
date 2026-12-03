@@ -232,7 +232,8 @@ const sourceTauxEnBase = (sourceTaux) => (sourceTaux === SOURCE_PARITE_FIXE ? 'B
 // ── Traitement principal : exécution ────────────────────────
 // signalee : alerte du contrôle anti-fraude, conservée pour la lutte contre
 // le blanchiment (currency_transaction.aml_flagged).
-const executerTransaction = async (userId, devis, { signalee = false } = {}) => {
+// referenceOrangeMoney : référence du paiement Orange Money (currency_transaction.orange_money_ref).
+const executerTransaction = async (userId, devis, { signalee = false, referenceOrangeMoney = null } = {}) => {
   const { data, error } = await insererAvecColonnesOptionnelles(supabase, 'currency_transaction', {
     user_id: userId,
     source_currency: devis.deviseSource,
@@ -245,8 +246,9 @@ const executerTransaction = async (userId, devis, { signalee = false } = {}) => 
     rate_source: sourceTauxEnBase(devis.sourceTaux),
     rate_timestamp: new Date().toISOString(),
     status: 'CONFIRMED',
-    ...(signalee ? { aml_flagged: true } : {})
-  }, ['rate_timestamp', 'aml_flagged'])
+    ...(signalee ? { aml_flagged: true } : {}),
+    ...(referenceOrangeMoney ? { orange_money_ref: referenceOrangeMoney } : {})
+  }, ['rate_timestamp', 'aml_flagged', 'orange_money_ref'])
   if (error) throw new ErreurBase('enregistrement de la transaction', error)
   logger.info('Transaction de change confirmée', { userId, transactionId: data.transaction_id })
   return data

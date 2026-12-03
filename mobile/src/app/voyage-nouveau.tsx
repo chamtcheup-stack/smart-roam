@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { messageErreur } from '../api/client'
+import { ErreurApi, messageErreur } from '../api/client'
 import { useActualiserTout, usePays } from '../api/requetes'
 import { api } from '../api/services'
 import { useSession } from '../session/SessionContext'
@@ -24,11 +24,17 @@ export default function NouveauVoyage () {
   const [destination, setDestination] = useState<string | null>(parametres.pays || null)
   const [depart, setDepart] = useState(dateLocale(0))
   const [dureeRetour, setDureeRetour] = useState<'aucune' | '7' | '14' | '30'>('14')
+  // eSIM sur place : fournie par Smart Roam, ou achetée ailleurs (mode BYOE).
+  const [esim, setEsim] = useState<'SMART_ROAM' | 'PERSONNELLE'>('SMART_ROAM')
+  const [fournisseurEsim, setFournisseurEsim] = useState('')
   // Même clé pour les nouvelles tentatives : jamais deux déclarations pour un double appui.
   const [cle] = useState(cleIdempotence)
 
   const declaration = useMutation({
-    mutationFn: () => api.declarer(destination || '', depart, dureeRetour === 'aucune' ? null : decaler(depart, Number(dureeRetour)), cle),
+    mutationFn: () => api.declarer(destination || '', depart, dureeRetour === 'aucune' ? null : decaler(depart, Number(dureeRetour)), cle, {
+      esimPersonnelle: esim === 'PERSONNELLE',
+      fournisseurEsim: fournisseurEsim.trim() || undefined
+    }),
     onSuccess: () => {
       // Voyage déclaré depuis la suggestion : la prédiction est confirmée (mesure de sa justesse).
       if (parametres.suggestion && parametres.suggestion === destination) {
@@ -43,6 +49,8 @@ export default function NouveauVoyage () {
   const destinations = (pays.data?.pays || []).filter((p) => p.numerosDisponibles)
   const destinationChoisie = destinations.find((p) => p.code === destination)
   const resultat = declaration.data
+  // Forfait trop petit pour un numéro de plus : proposer d'en changer.
+  const limiteForfait = declaration.error instanceof ErreurApi && declaration.error.code === 'LIMITE_FORFAIT'
 
   if (resultat) {
     const numero = resultat.numeroVirtuel
@@ -92,7 +100,17 @@ export default function NouveauVoyage () {
         surChoix={setDureeRetour}
         options={[{ valeur: '7', texte: '1 semaine' }, { valeur: '14', texte: '2 semaines' }, { valeur: '30', texte: '1 mois' }, { valeur: 'aucune', texte: 'Retour non fixé' }]}
       />
+      <Puces
+        libelle='Internet sur place'
+        valeur={esim}
+        surChoix={setEsim}
+        options={[{ valeur: 'SMART_ROAM', texte: 'eSIM Smart Roam' }, { valeur: 'PERSONNELLE', texte: 'J’ai ma propre eSIM' }]}
+      />
+      {esim === 'PERSONNELLE'
+        ? <Champ libelle='Opérateur de votre eSIM (facultatif)' value={fournisseurEsim} onChangeText={setFournisseurEsim} maxLength={60} placeholder='Airalo, Holafly…' />
+        : null}
       <Message texte={declaration.error ? messageErreur(declaration.error) : null} ton='danger' />
+      {limiteForfait ? <Bouton titre='Changer de forfait' icone='swap-horizontal-outline' variante='secondaire' surAppui={() => router.push('/forfait')} /> : null}
       <Bouton titre='Déclarer le voyage' icone='airplane' chargement={declaration.isPending} desactive={!destination || !REGEX_DATE.test(depart)} surAppui={() => declaration.mutate()} />
     </Ecran>
   )

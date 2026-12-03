@@ -46,7 +46,8 @@ interface ValeurSession {
   dernierCompte: DernierCompte | null
   // Message affiché sur l'écran d'accueil après une sortie (compte supprimé, PIN changé…).
   messageAccueil: string | null
-  connecter: (telephone: string, pin: string) => Promise<void>
+  // codeMfa : code de l'application d'authentification (double authentification activée).
+  connecter: (telephone: string, pin: string, codeMfa?: string) => Promise<void>
   ouvrirSession: (reponse: ReponseConnexion) => Promise<void>
   deconnecter: (options?: OptionsDeconnexion) => Promise<void>
   oublierDernierCompte: () => Promise<void>
@@ -166,12 +167,12 @@ export function SessionProvider ({ children }: { children: ReactNode }) {
     await memoriserCompte({ telephone: normaliserTelephone(user.phone_number), nom: user.display_name ?? null })
   }, [appliquerSession, memoriserCompte])
 
-  const connecter = useCallback(async (telephone: string, pin: string) => {
+  const connecter = useCallback(async (telephone: string, pin: string, codeMfa?: string) => {
     // En démo, un compte fictif se connecte depuis son appareil « habituel »
     // (reconnu par l'anti-fraude) ; sinon, identifiant propre à ce téléphone.
     const compteDemo = infoDemo?.comptes.find((compte) => compte.telephone === telephone)
     const plateforme = Platform.OS === 'ios' || Platform.OS === 'android' || Platform.OS === 'web' ? Platform.OS : undefined
-    const reponse = await api.connexion(telephone, pin, compteDemo?.deviceId || appareilRef.current, plateforme)
+    const reponse = await api.connexion(telephone, pin, compteDemo?.deviceId || appareilRef.current, plateforme, codeMfa)
     await ouvrirSession(reponse)
   }, [infoDemo, ouvrirSession])
 

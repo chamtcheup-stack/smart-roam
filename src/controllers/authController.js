@@ -12,6 +12,8 @@ const { auditerRequete } = require('../utils/audit')
 const { MOTIFS, envoyerCode, exigerCodeValide } = require('../utils/otp')
 const { verifierPINUtilisateur, sauvegarderHash, estPINTrivial } = require('../algorithms/algo11_hachagePIN')
 const { enregistrerAppareil } = require('../algorithms/algo07_detectionFraude')
+const { verifierTOTP } = require('../utils/totp')
+const { dechiffrerAuRepos } = require('../utils/chiffrementRepos')
 const {
   genererTokens,
   renouvelerTokens,
@@ -51,6 +53,8 @@ const profilPublic = (utilisateur) => ({
   country_of_residence: utilisateur.country_of_residence,
   kyc_status: utilisateur.kyc_status,
   display_name: utilisateur.display_name || null,
+  avatar_url: utilisateur.avatar_url || null,
+  mfa_active: Boolean(utilisateur.mfa_secret),
   role: determinerRole(utilisateur)
 })
 
@@ -91,6 +95,24 @@ const connexion = async (req, res) => {
     void auditerRequete(req, { userId, entite: 'AUTH', action: echec.bloque ? 'COMPTE_VERROUILLE' : 'CONNEXION_ECHOUEE' })
     if (echec.bloque) throw tropDeRequetes(MESSAGE_VERROUILLE, echec.reessayerDansSecondes)
     throw nonAuthentifie('Numéro de téléphone ou PIN incorrect')
+  }
+
+  // Double authentification activée : le code de l'application
+  // d'authentification est exigé en plus du PIN. Un code erroné compte comme
+  // un échec (verrou du compte), un code absent non (l'application le demande).
+  if (utilisateur.mfa_secret) {
+    const codeMfa = v.chaine(req.body.codeMfa, 'codeMfa', { optionnel: true, max: 10 })
+    if (!codeMfa) {
+      throw nonAuthentifie('Saisissez le code de votre application d\'authentification', { code: 'MFA_REQUIS', champ: 'codeMfa' })
+    }
+    const secret = dechiffrerAuRepos(utilisateur.mfa_secret, utilisateur.user_id)
+    if (!secret || !verifierTOTP(secret, codeMfa)) {
+      echecsParIP.consommer(ip)
+      const echec = verrouCompte.enregistrerEchec(cleVerrou)
+      void auditerRequete(req, { userId: utilisateur.user_id, entite: 'AUTH', action: echec.bloque ? 'COMPTE_VERROUILLE' : 'MFA_ECHOUEE' })
+      if (echec.bloque) throw tropDeRequetes(MESSAGE_VERROUILLE, echec.reessayerDansSecondes)
+      throw nonAuthentifie('Code de double authentification incorrect', { code: 'MFA_INVALIDE', champ: 'codeMfa' })
+    }
   }
 
   verrouCompte.reinitialiser(cleVerrou)

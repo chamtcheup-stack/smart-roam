@@ -26,7 +26,21 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Smart Roam accède à vos photos pour que vous choisissiez votre photo de profil.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF7900"
+        }
+      ]
     ],
     "scheme": "smartroam"
   }

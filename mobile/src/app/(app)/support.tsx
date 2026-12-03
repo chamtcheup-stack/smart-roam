@@ -4,13 +4,15 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
 import { api } from '../../api/services'
-import type { AlerteFraude, Pool } from '../../api/types'
+import type { Pool } from '../../api/types'
 import { JaugeStock } from '../../composants/JaugeStock'
+import { LigneAlerte } from '../../composants/LigneAlerte'
+import { PiecesKycPays } from '../../composants/PiecesKycPays'
+import { TableauDeBordSupport } from '../../composants/TableauDeBordSupport'
 import { useSession } from '../../session/SessionContext'
-import { Badge, Bouton, Carte, Champ, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Separateur, Texte, Titre } from '../../ui/composants'
+import { Bouton, Carte, Champ, Chargement, EnTeteCarte, Ecran, EtatVide, Message, Rangee, Separateur, Texte, Titre } from '../../ui/composants'
 import { espace } from '../../ui/theme'
-import { drapeau, formaterDateHeure, formaterMontant, formaterNombre, normaliserTelephone, telephoneValide } from '../../utils/format'
-import { ACTIONS_ALERTE, TYPES_ALERTE, origineAlerte } from '../../utils/fraude'
+import { drapeau, formaterNombre, normaliserTelephone, telephoneValide } from '../../utils/format'
 
 const LIVRAISON_STANDARD = 10_000
 
@@ -26,6 +28,7 @@ export default function Support () {
     <Ecran surActualiser={() => { void pools.refetch(); void alertes.refetch() }} actualisation={pools.isRefetching || alertes.isRefetching}>
       <Titre>Espace support</Titre>
 
+      <TableauDeBordSupport />
       <RechercheClient />
 
       <Carte>
@@ -34,7 +37,7 @@ export default function Support () {
         <Message texte={alertes.error ? messageErreur(alertes.error) : null} ton='danger' />
         {alertes.data && !alertes.data.disponible ? <Message texte='Table des alertes absente de la base : alertes journalisées uniquement.' ton='info' /> : null}
         {alertes.isSuccess && alertes.data.alertes.length === 0 ? <EtatVide icone='shield-checkmark-outline' texte='Aucune alerte.' /> : null}
-        {(alertes.data?.alertes || []).map((alerte, index) => <LigneAlerte key={alerte.alert_id || index} alerte={alerte} />)}
+        {(alertes.data?.alertes || []).map((alerte, index) => <LigneAlerte key={alerte.alert_id || index} alerte={alerte} lienFiche />)}
       </Carte>
 
       <Carte>
@@ -43,7 +46,7 @@ export default function Support () {
         <Message texte={pools.error ? messageErreur(pools.error) : null} ton='danger' />
         {(pools.data || []).map((pool) => <LignePool key={pool.pool_id} pool={pool} />)}
         <Separateur />
-        <Texte petit secondaire>Le réapprovisionnement juste-à-temps commande auprès du meilleur partenaire dès 90 % d’occupation ou 7 jours de stock.</Texte>
+        <Texte petit secondaire>Le réapprovisionnement juste-à-temps commande au fournisseur du stock dès son seuil d’alerte (90 % par défaut) ou 7 jours de stock restants.</Texte>
         <Bouton titre="Lancer l'analyse des stocks" icone='analytics-outline' variante='secondaire' chargement={analyse.isPending} surAppui={() => analyse.mutate()} />
         {analyse.data
           ? analyse.data.rapport.map((ligne) => (
@@ -54,6 +57,8 @@ export default function Support () {
           : null}
         <Message texte={analyse.error ? messageErreur(analyse.error) : null} ton='danger' />
       </Carte>
+
+      <PiecesKycPays />
     </Ecran>
   )
 }
@@ -107,7 +112,8 @@ function LignePool ({ pool }: { pool: Pool }) {
         pays={statut.country_iso}
         pourcentage={statut.tauxOccupationValeur * 100}
         reapprovisionnement={statut.reorder_status ?? null}
-        detail={`${formaterNombre(statut.numerosDisponibles, 0)} numéros libres sur ${formaterNombre(statut.total_numbers, 0)}`}
+        seuil={statut.alert_threshold_pct ?? undefined}
+        detail={`${formaterNombre(statut.numerosDisponibles, 0)} numéros libres sur ${formaterNombre(statut.total_numbers, 0)}${statut.status === 'EXHAUSTED' ? ' · épuisé' : ''}`}
       />
       {statut.reorder_status === 'REORDER_PENDING'
         ? <Bouton compact variante='secondaire' titre={`Confirmer la livraison (${formaterNombre(LIVRAISON_STANDARD, 0)} numéros)`} chargement={livraison.isPending} surAppui={() => livraison.mutate()} />
@@ -117,22 +123,3 @@ function LignePool ({ pool }: { pool: Pool }) {
   )
 }
 
-function LigneAlerte ({ alerte }: { alerte: AlerteFraude }) {
-  const declencheur = alerte.triggered_by
-  return (
-    <View style={{ gap: espace.xs, paddingVertical: espace.xs }}>
-      <Rangee>
-        <Texte gras>{TYPES_ALERTE[alerte.alert_type] || alerte.alert_type}</Texte>
-        <Badge texte={`Score ${alerte.anomaly_score}/100`} ton={alerte.anomaly_score >= 80 ? 'danger' : 'alerte'} />
-      </Rangee>
-      <Texte petit secondaire>
-        {ACTIONS_ALERTE[alerte.action_taken] || alerte.action_taken}
-        {origineAlerte(declencheur?.origine)}
-        {declencheur?.montant ? ` · ${formaterMontant(declencheur.montant, declencheur.devise || 'XAF')}` : ''}
-        {declencheur?.pays ? ` · ${drapeau(declencheur.pays)} ${declencheur.pays}` : ''}
-        {alerte.created_at ? ` · ${formaterDateHeure(alerte.created_at)}` : ''}
-      </Texte>
-      <Bouton compact variante='secondaire' icone='person-outline' titre='Ouvrir la fiche du client' surAppui={() => router.push(`/client/${alerte.user_id}`)} />
-    </View>
-  )
-}

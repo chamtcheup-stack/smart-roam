@@ -16,8 +16,10 @@ const {
   ErreurBase
 } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
+const { notifier } = require('../utils/notifications')
 const { filialeOrange } = require('../utils/filialeOrange')
-const { lireForfait, ouvrirAbonnement } = require('../utils/forfaits')
+const { lireForfait, estPayant, souscrireForfait } = require('../utils/forfaits')
+const { exigerCompte } = require('../utils/orangeMoney')
 // Statuts de résidence admis par la base (users.residence_status) : le client
 // vit dans son pays de résidence (RESIDENT), ou ailleurs comme expatrié,
 // étudiant ou nomade numérique (current_residence_country : pays de vie actuel).
@@ -57,8 +59,11 @@ const lirePays = async (code) => donnees(
   'lecture du pays'
 )
 
-const profilPublic = (utilisateur) =>
-  Object.fromEntries(CHAMPS_PROFIL.filter((champ) => champ in utilisateur).map((champ) => [champ, utilisateur[champ]]))
+// mfa_active : la double authentification est activée (le secret, lui, ne sort jamais).
+const profilPublic = (utilisateur) => ({
+  ...Object.fromEntries(CHAMPS_PROFIL.filter((champ) => champ in utilisateur).map((champ) => [champ, utilisateur[champ]])),
+  mfa_active: Boolean(utilisateur.mfa_secret)
+})
 
 const chargerUtilisateurActif = async (userId) => {
   const utilisateur = donnees(
@@ -120,6 +125,8 @@ const inscrireUtilisateur = async (req, res) => {
   }
   const forfait = planId ? await lireForfait(planId) : null
   if (planId && !forfait) throw requeteInvalide('Forfait inconnu ou plus proposé', { champ: 'planId' })
+  // Forfait payant : prélevé par Orange Money, le numéro du porte-monnaie est requis.
+  if (forfait && estPayant(forfait)) exigerCompte({ orange_money_account_id: compteOrangeMoney })
 
   // Code consommé seulement une fois les autres contrôles passés : une saisie
   // à corriger (nom, PIN…) ne fait pas perdre le code reçu.
@@ -186,7 +193,7 @@ const inscrireUtilisateur = async (req, res) => {
   // vit hors de son pays de résidence, déclaration de résidence
   // (residence_declaration). Secondaires : le compte reste créé sans eux.
   if (forfait) {
-    await ouvrirAbonnement(user.user_id, forfait).catch((erreur) => logger.warn('Ouverture de l\'abonnement impossible', erreur))
+    await souscrireForfait(user, forfait).catch((erreur) => logger.warn('Ouverture de l\'abonnement impossible', erreur))
   }
   if (statutResidence !== 'RESIDENT' && paysVie) {
     await declarerResidence(user.user_id, { origine: paysResidence, destination: paysVie, statut: statutResidence })
@@ -243,17 +250,25 @@ const rechercherUtilisateur = async (req, res) => {
 
 // ════════════════════════════════════════════
 // PUT /api/users/:userId
-// Nom affiché (profil miroir) : { displayName }. Les profils miroir déjà
-// publiés sont resynchronisés (consentements respectés).
+// Nom affiché (profil miroir) et/ou numéro Orange Money (paiement des
+// forfaits et des conversions) : { displayName?, orangeMoneyAccountId? }.
+// Les profils miroir déjà publiés sont resynchronisés (consentements respectés).
 // ════════════════════════════════════════════
 const modifierProfil = async (req, res) => {
   const { userId } = req.params
-  const displayName = validerNomAffiche(req.body.displayName)
+  const displayName = validerNomAffiche(req.body.displayName, { optionnel: true })
+  const compteOrangeMoney = v.telephone(req.body.orangeMoneyAccountId, 'orangeMoneyAccountId', { optionnel: true }) || null
+  if (!displayName && !compteOrangeMoney) {
+    throw requeteInvalide('Indiquez le nom affiché (displayName) ou le numéro Orange Money (orangeMoneyAccountId)', { champ: 'displayName' })
+  }
   if (!(await chargerUtilisateurActif(userId))) throw introuvable('Utilisateur introuvable')
 
   const { data: utilisateur, error } = await supabase
     .from('users')
-    .update({ display_name: displayName })
+    .update({
+      ...(displayName ? { display_name: displayName } : {}),
+      ...(compteOrangeMoney ? { orange_money_account_id: compteOrangeMoney } : {})
+    })
     .eq('user_id', userId)
     .select()
     .single()
@@ -261,11 +276,14 @@ const modifierProfil = async (req, res) => {
     if (estColonneAbsente(error)) throw indisponible('Nom affiché non pris en charge par la base actuelle (colonne users.display_name absente)')
     throw new ErreurBase('mise à jour du profil', error)
   }
+  if (compteOrangeMoney) void auditerRequete(req, { userId, entite: 'USER', action: 'ORANGE_MONEY_RENSEIGNE' })
 
-  const numeros = donnees(
-    await supabase.from('virtual_number').select('number_id').eq('user_id', userId).not('mirror_display_name', 'is', null),
-    'lecture des profils miroir'
-  ) || []
+  const numeros = displayName
+    ? donnees(
+      await supabase.from('virtual_number').select('number_id').eq('user_id', userId).not('mirror_display_name', 'is', null),
+      'lecture des profils miroir'
+    ) || []
+    : []
   for (const { number_id: numberId } of numeros) {
     try {
       await synchroniserProfilMiroir(userId, numberId)
@@ -304,6 +322,16 @@ const mettreAJourKYC = async (req, res) => {
     'mise à jour du statut KYC'
   )
   void auditerRequete(req, { userId, entite: 'USER', action: `KYC_${kycStatus}` })
+  if (kycStatus !== 'PENDING') {
+    await notifier(userId, {
+      type: 'KYC',
+      titre: kycStatus === 'VERIFIED' ? 'Identité vérifiée' : 'Identité non vérifiée',
+      message: kycStatus === 'VERIFIED'
+        ? 'Vos pièces sont validées : toutes les fonctions sont disponibles.'
+        : 'Vos pièces n’ont pas pu être validées. Présentez-vous en agence Orange avec les documents demandés.',
+      donnees: { kycStatus }
+    })
+  }
 
   return res.status(200).json({
     message: 'Statut KYC mis à jour',
@@ -340,7 +368,10 @@ const getMesNumeros = async (req, res) => {
 // ════════════════════════════════════════════
 const supprimerUtilisateur = async (req, res) => {
   const { userId } = req.params
-  if (!(await chargerUtilisateurActif(userId))) throw introuvable('Utilisateur introuvable')
+  const compte = await chargerUtilisateurActif(userId)
+  if (!compte) throw introuvable('Utilisateur introuvable')
+  // Photo stockée effacée (chargement différé : photoControllers dépend de ce module).
+  await require('./photoControllers').effacerPhotoStockee(compte)
 
   donnees(
     await supabase.from('users').update({ deleted_at: new Date().toISOString() }).eq('user_id', userId),

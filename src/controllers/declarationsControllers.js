@@ -7,6 +7,7 @@ const logger = require('../utils/logger')
 const { donnees, paginer } = require('../utils/db')
 const { executerEnExclusion } = require('../utils/exclusion')
 const { parquerNumerosLiberes } = require('../taches/maintenance')
+const { tarifVoyage, facturerVoyage } = require('../utils/forfaits')
 const { declarerDestination: declarer } = require('../algorithms/algo20_declarationDestination')
 
 // ════════════════════════════════════════════
@@ -23,6 +24,13 @@ const declarerDestination = async (req, res) => {
   const esimPersonnelle = v.booleen(req.body.esimPersonnelle, 'esimPersonnelle', { optionnel: true, defaut: false })
   const fournisseurEsim = esimPersonnelle ? v.chaine(req.body.fournisseurEsim, 'fournisseurEsim', { optionnel: true, max: 60 }) || null : null
 
+  // Forfait « par voyage » : compte Orange Money vérifié avant d'enregistrer.
+  const utilisateur = donnees(
+    await supabase.from('users').select('user_id, orange_money_account_id').eq('user_id', userId).maybeSingle(),
+    'lecture du compte'
+  )
+  const tarif = utilisateur ? await tarifVoyage(utilisateur) : null
+
   // Deux déclarations simultanées du même voyage : la seconde retrouve la première.
   const resultat = await executerEnExclusion(`declaration:${userId}`, () => declarer({ userId, paysISO, dateDepart, dateRetour, esimPersonnelle, fournisseurEsim }))
 
@@ -35,11 +43,22 @@ const declarerDestination = async (req, res) => {
     })
   }
 
+  // Le voyage n'est payé qu'une fois enregistré (une déclaration retrouvée ne l'est pas deux fois).
+  let paiement = null
+  if (tarif) {
+    try {
+      paiement = await facturerVoyage(userId, tarif, { paysISO })
+    } catch (erreur) {
+      logger.error('Prélèvement Orange Money du voyage impossible', erreur)
+    }
+  }
+
   return res.status(201).json({
     message: 'Déclaration enregistrée avec succès',
     declaration: resultat.declaration,
     numeroVirtuel: resultat.numeroVirtuel,
-    pays: resultat.pays.name_fr || paysISO
+    pays: resultat.pays.name_fr || paysISO,
+    paiement
   })
 }
 

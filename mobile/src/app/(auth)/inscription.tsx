@@ -1,17 +1,16 @@
-import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
 import { ErreurApi, messageErreur } from '../../api/client'
 import { useForfaits, usePays } from '../../api/requetes'
 import { api, type StatutResidence } from '../../api/services'
-import type { Forfait } from '../../api/types'
+import { CarteForfait } from '../../composants/CarteForfait'
 import { useSession } from '../../session/SessionContext'
 import { Bouton, Carte, Champ, ChampCode, Chargement, EnTeteCarte, Ecran, Ligne, Message, Puces, Texte, Titre } from '../../ui/composants'
-import { espace, rayon, useTheme } from '../../ui/theme'
+import { espace } from '../../ui/theme'
 import { drapeau, formaterTelephone, nomPays, normaliserTelephone, telephoneValide } from '../../utils/format'
 import { verifierNouveauPin } from '../../utils/pin'
-import { atoutsForfait, forfaitParDefaut, libelleStatutResidence, normaliserNom, prixForfait, STATUTS_RESIDENCE, verifierNom } from '../../utils/profil'
+import { forfaitParDefaut, libelleStatutResidence, normaliserNom, prixForfait, STATUTS_RESIDENCE, verifierNom } from '../../utils/profil'
 
 type Etape = 'informations' | 'forfait' | 'code' | 'pin'
 
@@ -50,6 +49,8 @@ export default function Inscription () {
   const [code, setCode] = useState('')
   const [codeDemo, setCodeDemo] = useState<string | null>(null)
   const [codeDansJournal, setCodeDansJournal] = useState(false)
+  // SMS simulé (service payant non activé) : le serveur renvoie le code à afficher.
+  const [codeSimule, setCodeSimule] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [erreur, setErreur] = useState<string | null>(null)
@@ -66,8 +67,10 @@ export default function Inscription () {
   const resident = statut === 'RESIDENT'
   const erreurNom = nom.trim() ? verifierNom(nom) : null
   const erreurOrangeMoney = numeroOrangeMoney && !telephoneValide(numeroOrangeMoney) ? 'Format attendu : +indicatif suivi du numéro' : null
+  // Forfait payant : prélevé par Orange Money, le numéro du porte-monnaie est requis.
+  const orangeMoneyManquant = Boolean(forfait && forfait.prix > 0 && !numeroOrangeMoney)
   const informationsValides = verifierNom(nom) === null && telephoneValide(numero) && paysResidence !== null &&
-    (resident || paysVie !== null) && !erreurOrangeMoney
+    (resident || paysVie !== null) && !erreurOrangeMoney && (etape !== 'forfait' || !orangeMoneyManquant)
   const codeDejaRecu = numeroDuCode === numero
   const erreurPin = pin.length === 4 ? verifierNouveauPin(pin, confirmation) : null
   const pinValide = pin.length === 4 && confirmation === pin && !erreurPin
@@ -111,7 +114,8 @@ export default function Inscription () {
       setNumeroDuCode(numero)
       setCodeDemo(reponse.codeDemo || null)
       setCodeDansJournal(Boolean(reponse.codeDansJournalServeur))
-      setCode(reponse.codeDemo || '')
+      setCodeSimule(reponse.codeSimule || null)
+      setCode(reponse.codeDemo || reponse.codeSimule || '')
       setEtape('code')
     })
   }
@@ -204,7 +208,7 @@ export default function Inscription () {
                 )
               : null}
             <Champ
-              libelle='Numéro Orange Money (facultatif)'
+              libelle={forfait && forfait.prix > 0 ? 'Numéro Orange Money' : 'Numéro Orange Money (facultatif)'}
               value={orangeMoney}
               onChangeText={setOrangeMoney}
               keyboardType='phone-pad'
@@ -228,13 +232,31 @@ export default function Inscription () {
         ? (
           <>
             <Titre niveau={2}>Votre forfait</Titre>
-            <Texte secondaire>Aucun paiement n’est demandé à l’inscription.</Texte>
+            <Texte secondaire>Un forfait payant est réglé par Orange Money (paiements simulés : aucun débit réel).</Texte>
             {forfaits.isPending ? <Chargement texte='Chargement des forfaits…' /> : null}
             <View accessibilityRole='radiogroup' style={{ gap: espace.s }}>
               {catalogue.map((f) => (
                 <CarteForfait key={f.id} forfait={f} choisi={f.id === forfait?.id} surChoix={() => setPlanChoisi(f.id)} />
               ))}
             </View>
+            {forfait && forfait.prix > 0
+              ? (
+                <>
+                  {orangeMoneyManquant ? <Message texte='Ce forfait est payé par Orange Money : indiquez votre numéro Orange Money.' ton='alerte' /> : null}
+                  <Champ
+                    libelle='Numéro Orange Money'
+                    value={orangeMoney}
+                    onChangeText={setOrangeMoney}
+                    keyboardType='phone-pad'
+                    placeholder='+225 07 00 00 00 03'
+                    erreur={erreurOrangeMoney}
+                  />
+                  {telephoneValide(numero) && numeroOrangeMoney !== numero
+                    ? <Bouton titre='Utiliser mon numéro de téléphone' variante='discret' compact surAppui={() => setOrangeMoney(telephone)} />
+                    : null}
+                </>
+                )
+              : null}
             <Message texte={erreur} ton='danger' />
             {boutonCode('Recevoir le code par SMS')}
             <Bouton titre='Modifier mes informations' variante='discret' surAppui={() => allerA('informations')} />
@@ -248,6 +270,7 @@ export default function Inscription () {
             <Titre niveau={2}>Code reçu par SMS</Titre>
             <Texte secondaire>Saisissez le code à 6 chiffres envoyé au {formaterTelephone(numero)}. Il est valable 5 minutes.</Texte>
             {codeDemo ? <Message texte={`Mode démo : aucun SMS n'est envoyé, votre code est ${codeDemo}.`} ton='primaire' /> : null}
+            {codeSimule ? <Message texte={`SMS simulé (l’envoi de SMS est payant et n’est pas activé) : votre code est ${codeSimule}.`} ton='primaire' /> : null}
             {codeDansJournal
               ? <Message texte='Serveur de développement : aucun SMS n’est envoyé. Le code s’affiche dans le terminal du serveur, sur la ligne « SMS simulé ».' ton='info' />
               : null}
@@ -289,35 +312,5 @@ export default function Inscription () {
           )
         : null}
     </Ecran>
-  )
-}
-
-// Forfait proposé : nom, prix, atouts ; bordure orange et coche une fois choisi.
-function CarteForfait ({ forfait, choisi, surChoix }: { forfait: Forfait; choisi: boolean; surChoix: () => void }) {
-  const { couleurs } = useTheme()
-  return (
-    <Pressable
-      role='radio'
-      aria-checked={choisi}
-      accessibilityLabel={`${forfait.nom}, ${prixForfait(forfait)}`}
-      onPress={surChoix}
-      style={{
-        flexDirection: 'row',
-        gap: espace.m,
-        alignItems: 'center',
-        padding: espace.m,
-        borderRadius: rayon.m,
-        borderWidth: choisi ? 2 : 1,
-        borderColor: choisi ? couleurs.primaire : couleurs.bordure,
-        backgroundColor: choisi ? couleurs.surfaceAccent : couleurs.surface
-      }}
-    >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Texte gras>{forfait.nom}</Texte>
-        <Texte>{prixForfait(forfait)}</Texte>
-        <Texte petit secondaire>{atoutsForfait(forfait).join(' · ')}</Texte>
-      </View>
-      <Ionicons name={choisi ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={choisi ? couleurs.primaire : couleurs.texteSecondaire} />
-    </Pressable>
   )
 }

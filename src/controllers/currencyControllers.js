@@ -7,6 +7,8 @@ const { interdit } = require('../utils/http')
 const { donnees, paginer } = require('../utils/db')
 const { auditerRequete } = require('../utils/audit')
 const { executerEnExclusion } = require('../utils/exclusion')
+const { exigerCompte, debiter } = require('../utils/orangeMoney')
+const { notifier, montantLisible } = require('../utils/notifications')
 const { preparerConversion, executerTransaction, etatCircuitBreaker } = require('../algorithms/algo17_conversionDevises')
 const { detectionFraudeIA, apprendreTransaction } = require('../algorithms/algo07_detectionFraude')
 const { revoquerTousTokens } = require('../algorithms/algo10_zeroTrustJWT')
@@ -81,7 +83,14 @@ const confirmerConversion = async (req, res) => {
   })
 }
 
+// Compte Orange Money du client : la conversion est réglée par son porte-monnaie.
+const lireCompteOrangeMoney = async (userId) => exigerCompte(donnees(
+  await supabase.from('users').select('orange_money_account_id').eq('user_id', userId).maybeSingle(),
+  'lecture du compte Orange Money'
+))
+
 const executerConversion = async (req, userId, demande) => {
+  const compte = await lireCompteOrangeMoney(userId)
   const devis = await preparerConversion(demande)
 
   // Contrôle anti-fraude (algo 07) sur le montant équivalent en XAF.
@@ -102,7 +111,20 @@ const executerConversion = async (req, userId, demande) => {
     throw interdit('Transaction bloquée par le contrôle anti-fraude : votre numéro a été suspendu et vos sessions fermées par précaution, contactez le support Orange')
   }
 
-  const transaction = await executerTransaction(userId, devis, { signalee: controle.statut === 'ALERTE' })
+  // Règlement par Orange Money (simulé) : la référence est conservée avec la transaction.
+  const paiement = await debiter({
+    compte,
+    montant: devis.montantSource,
+    devise: devis.deviseSource,
+    motif: `Conversion ${devis.deviseSource} → ${devis.deviseCible}`
+  })
+  const transaction = await executerTransaction(userId, devis, { signalee: controle.statut === 'ALERTE', referenceOrangeMoney: paiement.reference })
+  await notifier(userId, {
+    type: 'PAYMENT',
+    titre: 'Conversion effectuée',
+    message: `${montantLisible(devis.montantSource, devis.deviseSource)} convertis en ${montantLisible(devis.montantNet, devis.deviseCible)} (Orange Money, référence ${paiement.reference}).`,
+    donnees: { transactionId: transaction.transaction_id, reference: paiement.reference }
+  })
 
   if (controle.statut === 'NORMAL') {
     await apprendreTransaction(userId, { montant: devis.montantEquivalentXAF, pays }).catch((erreur) => {

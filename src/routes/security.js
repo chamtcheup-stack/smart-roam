@@ -10,7 +10,8 @@ const {
   resoudreAlerteFraude,
   reactiverNumero
 } = require('../controllers/securityControllers')
-const { authentifier, exigerRole, exigerProprietaireCorps, ROLES } = require('../middlewares/auth')
+const { preparerMFA, activerMFA, desactiverMFA, reinitialiserMFA } = require('../controllers/mfaControllers')
+const { authentifier, exigerRole, exigerProprietaireCorps, exigerOperationSensible, ROLES } = require('../middlewares/auth')
 const { limiterDebit } = require('../utils/limiteur')
 
 const router = express.Router()
@@ -34,5 +35,13 @@ router.post('/waf/analyze', exigerRole(ROLES.ADMIN, ROLES.SERVICE), analyserRequ
 router.get('/fraud-alerts', exigerRole(ROLES.ADMIN, ROLES.SERVICE), listerAlertesFraude)
 router.put('/fraud-alerts/:alertId/resolve', exigerRole(ROLES.ADMIN, ROLES.SERVICE), resoudreAlerteFraude)
 router.put('/numbers/:numberId/reactivate', exigerRole(ROLES.ADMIN, ROLES.SERVICE), reactiverNumero)
+
+// Double authentification (users.mfa_secret) : le client l'active pour son
+// propre compte ; la désactivation exige le PIN (jeton sensible) ; le support
+// la retire si le téléphone est perdu.
+router.post('/mfa/preparer', limiteurPIN, exigerRole(ROLES.USER, ROLES.ADMIN), preparerMFA)
+router.post('/mfa/activer', limiteurPIN, exigerRole(ROLES.USER, ROLES.ADMIN), activerMFA)
+router.post('/mfa/desactiver', limiteurPIN, exigerRole(ROLES.USER, ROLES.ADMIN), exigerOperationSensible, desactiverMFA)
+router.post('/mfa/reinitialiser', exigerRole(ROLES.ADMIN, ROLES.SERVICE), reinitialiserMFA)
 
 module.exports = router

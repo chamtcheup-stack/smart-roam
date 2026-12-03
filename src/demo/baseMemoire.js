@@ -58,7 +58,8 @@ const CLES_PRIMAIRES = Object.freeze({
   mvno_partner: 'partner_id',
   device: 'device_id',
   country: 'country_iso',
-  subscription_plan: 'plan_id'
+  subscription_plan: 'plan_id',
+  notification: 'notification_id'
 })
 
 const estDateISO = (valeur) => typeof valeur === 'string' && /^\d{4}-\d{2}-\d{2}/.test(valeur) && !Number.isNaN(Date.parse(valeur))

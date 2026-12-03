@@ -172,6 +172,9 @@ export interface paths {
          * Connexion par numéro de téléphone et PIN
          * @description Verrou progressif par compte (5 échecs → 15 min, puis 1 h, 4 h, 24 h),
          *     partagé avec la vérification du PIN. Seuls les échecs sont comptés par IP.
+         *     Double authentification activée : sans `codeMfa`, réponse 401 de code
+         *     `MFA_REQUIS` (l'application demande alors le code) ; un code erroné
+         *     (`MFA_INVALIDE`) compte comme un échec.
          */
         post: {
             parameters: {
@@ -186,6 +189,11 @@ export interface paths {
                         /** @example +237699123456 */
                         phoneNumber: string;
                         pin: string;
+                        /**
+                         * @description Code à 6 chiffres de l'application d'authentification (double authentification activée)
+                         * @example 492039
+                         */
+                        codeMfa?: string;
                         /** @description Identifiant stable de l'appareil (anti-fraude) */
                         deviceId?: string;
                         /**
@@ -231,7 +239,8 @@ export interface paths {
          * @description Motif INSCRIPTION (numéro non encore enregistré, sinon 409) ou PIN_OUBLIE
          *     (réponse identique que le numéro existe ou non). Un code par minute et
          *     5 par heure pour un même numéro ; 5 essais par code. En mode démo, le code
-         *     est renvoyé dans le champ codeDemo.
+         *     est renvoyé dans le champ codeDemo ; avec l'envoi de SMS simulé
+         *     (OTP_PROVIDER=simule, défaut hors production : service payant), dans codeSimule.
          */
         post: {
             parameters: {
@@ -610,7 +619,7 @@ export interface paths {
                 404: components["responses"]["Introuvable"];
             };
         };
-        /** Modifier le nom affiché (profils miroir resynchronisés) */
+        /** Modifier le nom affiché (profils miroir resynchronisés) et/ou le numéro Orange Money */
         put: {
             parameters: {
                 query?: never;
@@ -624,7 +633,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @example Awa Ngono */
-                        displayName: string;
+                        displayName?: string;
+                        /**
+                         * @description Compte Orange Money qui règle les forfaits et les conversions
+                         * @example +237699123456
+                         */
+                        orangeMoneyAccountId?: string;
                     };
                 };
             };
@@ -808,8 +822,10 @@ export interface paths {
         /**
          * Changer de forfait et/ou régler le renouvellement automatique
          * @description Un nouveau forfait ouvre une nouvelle période d'abonnement. Le renouvellement
-         *     automatique ne concerne que les forfaits mensuels. Aucun paiement n'est
-         *     prélevé tant qu'Orange Money n'est pas branché.
+         *     automatique ne concerne que les forfaits mensuels. Forfait payant : compte
+         *     Orange Money exigé (400 `ORANGE_MONEY_REQUIS` sinon), mandat de prélèvement
+         *     créé et premier mois payé pour un forfait mensuel (Orange Money SIMULÉ :
+         *     références `OM-…-SIMULE-…`, aucun débit réel).
          */
         put: {
             parameters: {
@@ -978,6 +994,243 @@ export interface paths {
                 400: components["responses"]["RequeteInvalide"];
                 403: components["responses"]["Interdit"];
                 404: components["responses"]["Introuvable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changer la photo de profil
+         * @description Image JPEG, PNG ou WebP (vérifiée sur son contenu), 2 Mo au plus, en
+         *     base64 (ou URL data:image/…;base64,…). Stockée dans l'espace privé
+         *     « avatars » sous un nom aléatoire, servie par GET /api/medias/avatars/….
+         *     Les profils miroir publiés sont resynchronisés (consentement AVATAR).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Image encodée en base64 */
+                        image: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Photo enregistrée */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponsePhoto"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+                /** @description Corps de requête trop volumineux */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** Retirer la photo de profil */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Photo retirée */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponsePhoto"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        /** Centre de notifications (les plus récentes d'abord) */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: components["parameters"]["Limite"];
+                    offset?: components["parameters"]["Decalage"];
+                    /** @description Seulement les notifications non lues */
+                    nonLues?: boolean;
+                };
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Notifications, total et nombre de non lues (liste vide si la table notification est absente) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PageNotifications"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/notifications/lues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Marquer des notifications comme lues (toutes sans ids) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        ids?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Notifications marquées */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseNotificationsLues"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                503: components["responses"]["Indisponible"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{userId}/push-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserIdChemin"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Jeton push Expo de l'appareil (null pour ne plus recevoir de push)
+         * @description Enregistré dans device.push_token pour l'appareil identifié par deviceId
+         *     (celui envoyé à la connexion). Un jeton n'appartient qu'à un compte.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserIdChemin"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx] */
+                        pushToken: string | null;
+                        deviceId?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Jeton enregistré ou retiré */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseJetonPush"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
             };
         };
         post?: never;
@@ -1296,6 +1549,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/security/mfa/preparer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Double authentification, étape 1 : secret à ajouter à l'application d'authentification
+         * @description Secret TOTP (RFC 6238 : 6 chiffres, 30 s) valable 10 minutes, et lien
+         *     otpauth:// à ouvrir dans Google Authenticator, Microsoft Authenticator…
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Secret provisoire */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreparationMFA"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+                409: components["responses"]["Conflit"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/mfa/activer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Double authentification, étape 2 : premier code affiché par l'application
+         * @description Le secret est alors chiffré (AES-256-GCM) dans users.mfa_secret ; il ne sort plus jamais du serveur.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @example 492039 */
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Double authentification activée */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EtatMFA"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/mfa/desactiver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Désactiver la double authentification (PIN confirmé) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Double authentification désactivée */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EtatMFA"];
+                    };
+                };
+                401: components["responses"]["NonAuthentifie"];
+                403: components["responses"]["Interdit"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/security/mfa/reinitialiser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retirer la double authentification d'un client (téléphone perdu, identité vérifiée) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        userId: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Double authentification retirée */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EtatMFA"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/declarations/new": {
         parameters: {
             query?: never;
@@ -1447,6 +1874,61 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/declarations/{declarationId}/coffre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Préparer le coffre hors connexion du voyage
+         * @description Numéro local, eSIM et nom affiché, pour fonctionner sans réseau à
+         *     l'arrivée. Copie chiffrée en base (local_vault, remplacée à chaque
+         *     préparation, version + 1, supprimée à l'échéance) ; le contenu est renvoyé
+         *     en clair à l'application, qui le garde dans le stockage sécurisé du
+         *     téléphone. Le voyage est marqué vault_prepared, le numéro is_offline_mode.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    declarationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description Appareil auquel lier le coffre (par défaut celui de la connexion) */
+                        deviceId?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Coffre prêt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReponseCoffre"];
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                404: components["responses"]["Introuvable"];
+                409: components["responses"]["Conflit"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2314,7 +2796,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible } */
+                /** @description Liste { code, nom, numerosDisponibles, zoneRoaming, devise, esimDisponible, regulateur, piecesKyc… } */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2323,6 +2805,140 @@ export interface paths {
                         "application/json": components["schemas"]["ListePays"];
                     };
                 };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pays/{code}/kyc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pièces d'identité exigées par le régulateur du pays (country.kyc_requirements) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        documents: string[];
+                        remarques?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Pièces mises à jour */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            message: string;
+                            pays: components["schemas"]["Pays"];
+                        };
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                403: components["responses"]["Interdit"];
+                404: components["responses"]["Introuvable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/support/tableau-de-bord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tableau de bord du support (à traiter, activité)
+         * @description Chaque indicateur vaut null si sa table est illisible.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Indicateurs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableauDeBord"];
+                    };
+                };
+                403: components["responses"]["Interdit"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/medias/avatars/{userId}/{fichier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Photo de profil (publique, nom de fichier aléatoire) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: string;
+                    fichier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Image */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": unknown;
+                        "image/png": unknown;
+                        "image/webp": unknown;
+                    };
+                };
+                400: components["responses"]["RequeteInvalide"];
+                404: components["responses"]["Introuvable"];
             };
         };
         put?: never;
@@ -3060,6 +3676,8 @@ export interface components {
             global_identity_status?: string | null;
             user_origin_type?: string | null;
             created_at?: string | null;
+            /** @description Double authentification activée (le secret n'est jamais exposé) */
+            mfa_active?: boolean;
             role?: components["schemas"]["Role"];
         };
         ReponseConnexion: {
@@ -3077,6 +3695,8 @@ export interface components {
             renvoiPossibleDansSecondes: number;
             /** @description Mode démo uniquement (aucun SMS envoyé) */
             codeDemo?: string;
+            /** @description Envoi de SMS simulé (OTP_PROVIDER=simule, service payant) : aucun SMS envoyé, l'application affiche le code */
+            codeSimule?: string;
             /** @description Développement (OTP_PROVIDER=console) ; aucun SMS envoyé, le code est écrit dans le journal du serveur. */
             codeDansJournalServeur?: boolean;
         };
@@ -3127,6 +3747,24 @@ export interface components {
             devise: string | null;
             /** @description Une eSIM locale peut être fournie dans ce pays */
             esimDisponible: boolean;
+            /** @example ARCEP */
+            regulateur: string | null;
+            /** @description Pièces d'identité demandées dans ce pays (country.kyc_requirements.documents) */
+            piecesKyc: string[];
+            /** @description true : liste générique, le pays n'a pas encore renseigné ses pièces */
+            piecesKycParDefaut: boolean;
+            remarquesKyc: string | null;
+        };
+        /** @description Paiement Orange Money (SIMULÉ, aucun débit réel). */
+        Paiement: {
+            /** @example OM-PAIEMENT-SIMULE-3F9C0D2E8A7B */
+            reference: string;
+            /** @example REUSSI */
+            statut?: string;
+            montant?: number;
+            /** @example XAF */
+            devise?: string;
+            simulation?: boolean;
         };
         Abonnement: {
             subscription_id: string;
@@ -3140,7 +3778,7 @@ export interface components {
             /** @description Échéance de la période (forfait mensuel) */
             current_period_end?: string | null;
             auto_renew?: boolean | null;
-            /** @description Mandat de prélèvement Orange Money (à brancher) */
+            /** @description Mandat de prélèvement Orange Money d'un forfait payant (simulé : OM-MANDAT-SIMULE-…) */
             orange_money_mandate_id?: string | null;
             created_at?: string | null;
             cancelled_at?: string | null;
@@ -3149,6 +3787,8 @@ export interface components {
             message?: string;
             forfait: components["schemas"]["Forfait"] | null;
             abonnement: components["schemas"]["Abonnement"] | null;
+            /** @description Premier mois payé (forfait mensuel), null si rien n'est dû */
+            paiement?: components["schemas"]["Paiement"] | null;
         };
         DeclarationResidence: {
             declaration_id: string;
@@ -3281,6 +3921,131 @@ export interface components {
             numeroVirtuel?: components["schemas"]["NumeroVirtuel"];
             /** @description Nom du pays (nouvelle déclaration) */
             pays?: string;
+            /** @description Forfait « par voyage » prélevé par Orange Money (simulé) ; null sinon */
+            paiement?: components["schemas"]["Paiement"] | null;
+        };
+        ReponseCoffre: {
+            message: string;
+            coffre: {
+                vaultId: string;
+                version: number;
+                expireLe: string;
+                /** @description Coffre lié à un appareil enregistré (device) */
+                appareilLie: boolean;
+            };
+            contenu: {
+                declarationId: string;
+                pays: string;
+                numero: {
+                    numberId?: string;
+                    didNumber?: string;
+                    statut?: components["schemas"]["StatutNumero"];
+                } | null;
+                esim: {
+                    personnelle?: boolean;
+                    fournisseur?: string | null;
+                    iccid?: string;
+                    forfait?: string | null;
+                    quotaMo?: number | null;
+                } | null;
+                nomAffiche: string | null;
+                prepareLe: string;
+                expireLe: string;
+            };
+        };
+        ReponsePhoto: {
+            message: string;
+            /** @example /api/medias/avatars/0b6f…/3f9c0d2e8a7b4c6d1e2f3a4b5c6d7e8f.jpg */
+            avatarUrl: string | null;
+            user: components["schemas"]["Utilisateur"];
+        };
+        Notification: {
+            id: string;
+            /** @enum {string} */
+            type: "ARRIVAL" | "RETURN" | "FRAUD" | "NUMBER_SUSPENDED" | "NUMBER_RESTORED" | "PLAN" | "PLAN_RENEWAL" | "PAYMENT" | "RESIDENCE" | "KYC" | "SECURITY";
+            titre: string;
+            message: string;
+            donnees?: Record<string, never> | null;
+            lue: boolean;
+            lueLe?: string | null;
+            envoyeeEnPush?: boolean;
+            creeLe: string;
+        };
+        PageNotifications: components["schemas"]["Page"] & {
+            notifications: components["schemas"]["Notification"][];
+            nonLues: number;
+        };
+        ReponseNotificationsLues: {
+            message: string;
+            marquees: number;
+            nonLues: number;
+        };
+        ReponseJetonPush: {
+            message: string;
+            pushActif: boolean;
+        };
+        PreparationMFA: {
+            message: string;
+            /** @description Secret base32 (saisie manuelle dans l'application d'authentification) */
+            secret: string;
+            /** @example otpauth://totp/Smart%20Roam%3A%2B237699123456?secret=…&issuer=Smart%20Roam */
+            lien: string;
+            expireDansSecondes: number;
+        };
+        EtatMFA: {
+            message: string;
+            mfaActive: boolean;
+        };
+        StockCritique: {
+            poolId: string;
+            pays: string | null;
+            attribues: number;
+            total: number;
+            seuilPct: number;
+            occupationPct: number;
+            reassort: string;
+        };
+        Compteur: number | null;
+        TableauDeBord: {
+            genereLe: string;
+            aTraiter: {
+                identitesAVerifier?: components["schemas"]["Compteur"];
+                alertesFraudeOuvertes?: components["schemas"]["Compteur"];
+                numerosSuspendus?: components["schemas"]["Compteur"];
+                installationsASuivre?: components["schemas"]["Compteur"];
+                stocksCritiques?: components["schemas"]["StockCritique"][] | null;
+            };
+            clients: {
+                total?: components["schemas"]["Compteur"];
+                kycVerifies?: components["schemas"]["Compteur"];
+                kycEnAttente?: components["schemas"]["Compteur"];
+                kycRefuses?: components["schemas"]["Compteur"];
+                tauxVerification?: number | null;
+            };
+            forfaits: {
+                abonnementsActifs?: components["schemas"]["Compteur"];
+                mensuels?: components["schemas"]["Compteur"];
+                parVoyage?: components["schemas"]["Compteur"];
+            };
+            voyages: {
+                aVenir?: components["schemas"]["Compteur"];
+                enCours?: components["schemas"]["Compteur"];
+            };
+            numeros: {
+                actifs?: components["schemas"]["Compteur"];
+                enAttenteArrivee?: components["schemas"]["Compteur"];
+                suspendus?: components["schemas"]["Compteur"];
+                enParking?: components["schemas"]["Compteur"];
+            };
+            predictions: {
+                total?: components["schemas"]["Compteur"];
+                confirmees?: components["schemas"]["Compteur"];
+                tauxReussite?: number | null;
+            };
+            conversions30Jours: {
+                total?: components["schemas"]["Compteur"];
+                signalees?: components["schemas"]["Compteur"];
+            };
         };
         ReponseAnnulation: {
             message: string;
@@ -3412,6 +4177,8 @@ export interface components {
             status: string;
             /** @description Signalée par le contrôle anti-fraude (lutte contre le blanchiment) */
             aml_flagged?: boolean | null;
+            /** @description Référence du règlement Orange Money (simulé : OM-PAIEMENT-SIMULE-…) */
+            orange_money_ref?: string | null;
             created_at: string;
         };
         PageTransactions: components["schemas"]["Page"] & {
